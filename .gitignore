@@ -1,0 +1,20 @@
+# Секреты
+.env
+
+# Данные бота
+data/
+files/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Инструменты
+.pytest_cache/
+.ruff_cache/
+
+# Рабочие планы
+
+plans/

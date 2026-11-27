@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sgram-bot"
+version = "0.1.0"
+description = "Telegram-бот магазина SexyGram"
+requires-python = ">=3.14"
+# Точные версии: бот — приложение, на сервере должно стоять ровно то, что проверено.
+dependencies = [
+    "aiogram==3.34.0",
+    "aiosqlite==0.22.1",
+    "python-dotenv==1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["bot*"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+# E/W — стиль, F — ошибки, I — порядок импортов, UP — современный синтаксис,
+# B — частые баги, ASYNC — ошибки в асинхронном коде.
+select = ["E", "W", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
