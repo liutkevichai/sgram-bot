@@ -11,7 +11,9 @@ from aiogram.types import BotCommand
 
 from bot import texts
 from bot.config import ConfigError, load_settings
+from bot.db import Database
 from bot.handlers import get_routers
+from bot.middlewares import SaveUserMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +30,16 @@ async def main() -> None:
         logger.critical("Ошибка настроек: %s", e)
         sys.exit(1)
 
+    db = await Database.connect(settings.db_path)
+    logger.info("БД открыта: %s", settings.db_path)
+
     bot = Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher()
+    # db доступна в хендлерах как аргумент `db: Database`.
+    dp = Dispatcher(db=db)
+    dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 
     try:
@@ -42,6 +49,7 @@ async def main() -> None:
         await dp.start_polling(bot)
     finally:
         await bot.session.close()
+        await db.close()
 
 
 def run() -> None:

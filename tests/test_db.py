@@ -1,0 +1,94 @@
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
+
+from bot.db import MIGRATIONS, CachedPdf, Database, utc_now_iso
+
+
+@pytest.fixture
+async def db(tmp_path):
+    database = await Database.connect(tmp_path / "data" / "bot.db")
+    yield database
+    await database.close()
+
+
+async def fetch_users(db: Database):
+    async with db._conn.execute(
+        "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at FROM users"
+    ) as cur:
+        return await cur.fetchall()
+
+
+async def test_migrations_applied(db):
+    assert await db.schema_version() == len(MIGRATIONS)
+
+
+async def test_creates_parent_dir(tmp_path):
+    path = tmp_path / "nested" / "dir" / "bot.db"
+    database = await Database.connect(path)
+    await database.close()
+    assert path.exists()
+
+
+async def test_reopen_keeps_data_and_version(tmp_path):
+    path = tmp_path / "bot.db"
+    database = await Database.connect(path)
+    await database.add_user(1, "alice")
+    await database.close()
+
+    database = await Database.connect(path)
+    try:
+        assert await database.schema_version() == len(MIGRATIONS)
+        assert len(await fetch_users(database)) == 1
+    finally:
+        await database.close()
+
+
+async def test_newer_db_version_rejected(tmp_path):
+    path = tmp_path / "bot.db"
+    database = await Database.connect(path)
+    await database._conn.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
+    await database.close()
+
+    with pytest.raises(RuntimeError, match="новее"):
+        await Database.connect(path)
+
+
+async def test_add_new_user(db):
+    now = datetime(2026, 11, 27, 10, 15, 30, tzinfo=UTC)
+    assert await db.add_user(42, "alice", now) is True
+    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:15:30+00:00", 0, None)]
+
+
+async def test_repeat_contact_does_not_change_record(db):
+    first = datetime(2026, 11, 27, 10, 0, tzinfo=UTC)
+    await db.add_user(42, "alice", first)
+    assert await db.add_user(42, "alice_new", first + timedelta(days=1)) is False
+    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:00:00+00:00", 0, None)]
+
+
+async def test_user_without_username(db):
+    await db.add_user(7, None)
+    [(user_id, username, *_)] = await fetch_users(db)
+    assert (user_id, username) == (7, None)
+
+
+def test_utc_now_iso_converts_to_utc():
+    msk = timezone(timedelta(hours=3))
+    assert utc_now_iso(datetime(2026, 11, 27, 13, 0, tzinfo=msk)) == "2026-11-27T10:00:00+00:00"
+
+
+def test_utc_now_iso_default_is_utc():
+    assert utc_now_iso().endswith("+00:00")
+
+
+async def test_pdf_cache_roundtrip(db):
+    assert await db.get_pdf("guide.pdf") is None
+    await db.save_pdf("guide.pdf", "FILE1", 1000, 1700000000.5)
+    assert await db.get_pdf("guide.pdf") == CachedPdf("FILE1", 1000, 1700000000.5)
+
+
+async def test_pdf_cache_update(db):
+    await db.save_pdf("guide.pdf", "FILE1", 1000, 1.0)
+    await db.save_pdf("guide.pdf", "FILE2", 2000, 2.0)
+    assert await db.get_pdf("guide.pdf") == CachedPdf("FILE2", 2000, 2.0)
