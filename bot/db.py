@@ -19,8 +19,9 @@ MIGRATIONS: tuple[str, ...] = (
         user_id        INTEGER PRIMARY KEY,
         username       TEXT NULL,
         first_seen     TEXT NOT NULL,
-        broadcast_sent INTEGER NOT NULL DEFAULT 0,
-        broadcast_at   TEXT NULL
+        broadcast_sent      INTEGER NOT NULL DEFAULT 0,
+        broadcast_at        TEXT NULL,
+        broadcast_failed_at TEXT NULL
     );
     CREATE INDEX idx_users_first_seen ON users (first_seen);
 

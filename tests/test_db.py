@@ -14,7 +14,8 @@ async def db(tmp_path):
 
 async def fetch_users(db: Database):
     async with db._conn.execute(
-        "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at FROM users"
+        "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at, "
+        "broadcast_failed_at FROM users"
     ) as cur:
         return await cur.fetchall()
 
@@ -57,14 +58,14 @@ async def test_newer_db_version_rejected(tmp_path):
 async def test_add_new_user(db):
     now = datetime(2026, 11, 27, 10, 15, 30, tzinfo=UTC)
     assert await db.add_user(42, "alice", now) is True
-    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:15:30+00:00", 0, None)]
+    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:15:30+00:00", 0, None, None)]
 
 
 async def test_repeat_contact_does_not_change_record(db):
     first = datetime(2026, 11, 27, 10, 0, tzinfo=UTC)
     await db.add_user(42, "alice", first)
     assert await db.add_user(42, "alice_new", first + timedelta(days=1)) is False
-    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:00:00+00:00", 0, None)]
+    assert await fetch_users(db) == [(42, "alice", "2026-11-27T10:00:00+00:00", 0, None, None)]
 
 
 async def test_user_without_username(db):
