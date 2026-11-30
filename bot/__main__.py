@@ -37,8 +37,8 @@ async def main() -> None:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    # db доступна в хендлерах как аргумент `db: Database`.
-    dp = Dispatcher(db=db)
+    # Доступны в хендлерах как аргументы `db: Database` и `settings: Settings`.
+    dp = Dispatcher(db=db, settings=settings)
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 

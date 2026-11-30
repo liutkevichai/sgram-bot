@@ -2,9 +2,9 @@
 
 from aiogram import Router
 
-from bot.handlers import start
+from bot.handlers import menu, start
 
 
 def get_routers() -> list[Router]:
     """Все роутеры в порядке подключения к диспетчеру."""
-    return [start.router]
+    return [start.router, menu.router]
