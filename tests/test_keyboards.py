@@ -1,7 +1,17 @@
 import pytest
 
 from bot import texts
-from bot.keyboards import MenuCallback, Section, back_kb, main_menu_kb, review_gift_kb
+from bot.catalog import PdfItem, item_key
+from bot.keyboards import (
+    MenuCallback,
+    PdfCallback,
+    Section,
+    back_kb,
+    main_menu_kb,
+    pdf_list_kb,
+    review_gift_kb,
+    to_main_menu_kb,
+)
 
 MANAGER = "https://t.me/manager"
 CHANNEL = "https://t.me/channel"
@@ -43,3 +53,25 @@ def test_callback_data_fits_telegram_limit(section):
     packed = MenuCallback(section=section).pack()
     assert len(packed.encode("utf-8")) <= 64
     assert MenuCallback.unpack(packed).section == section
+
+
+def test_pdf_list_has_item_buttons_and_back():
+    items = [PdfItem(key=item_key(f), button=f, file=f, message="m") for f in ("a.pdf", "b.pdf")]
+    *pdf_buttons, back = all_buttons(pdf_list_kb(items))
+    assert [b.text for b in pdf_buttons] == ["a.pdf", "b.pdf"]
+    assert [PdfCallback.unpack(b.callback_data).key for b in pdf_buttons] == [
+        item_key("a.pdf"),
+        item_key("b.pdf"),
+    ]
+    assert MenuCallback.unpack(back.callback_data).section == Section.MAIN
+
+
+def test_to_main_menu_button():
+    (button,) = all_buttons(to_main_menu_kb())
+    assert button.text == texts.BTN_TO_MAIN
+    assert MenuCallback.unpack(button.callback_data).section == Section.MAIN
+
+
+def test_pdf_callback_fits_telegram_limit():
+    packed = PdfCallback(key=item_key("instr/Очень длинное имя файла инструкции.pdf")).pack()
+    assert len(packed.encode("utf-8")) <= 64

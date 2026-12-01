@@ -1,11 +1,13 @@
 """Inline-клавиатуры и CallbackData-фабрики."""
 
+from collections.abc import Sequence
 from enum import StrEnum
 
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot import texts
+from bot.catalog import PdfItem
 
 
 class Section(StrEnum):
@@ -24,6 +26,12 @@ class MenuCallback(CallbackData, prefix="menu"):
     """Переход в раздел меню. В callback_data выглядит как `menu:guides`."""
 
     section: Section
+
+
+class PdfCallback(CallbackData, prefix="pdf"):
+    """Запрос PDF из каталога. В callback_data выглядит как `pdf:3f2a9c0d1e7b`."""
+
+    key: str
 
 
 def _section_button(text: str, section: Section) -> InlineKeyboardButton:
@@ -49,6 +57,22 @@ def main_menu_kb(manager_url: str, channel_url: str) -> InlineKeyboardMarkup:
 def back_kb() -> InlineKeyboardMarkup:
     """Подменю без своих кнопок — только «Назад»."""
     return InlineKeyboardMarkup(inline_keyboard=[[back_button()]])
+
+
+def pdf_list_kb(items: Sequence[PdfItem]) -> InlineKeyboardMarkup:
+    """Подменю гайдов или инструкций: по кнопке на файл и «Назад»."""
+    rows = [
+        [InlineKeyboardButton(text=item.button, callback_data=PdfCallback(key=item.key).pack())]
+        for item in items
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[*rows, [back_button()]])
+
+
+def to_main_menu_kb() -> InlineKeyboardMarkup:
+    """Кнопка под сообщением с PDF."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[_section_button(texts.BTN_TO_MAIN, Section.MAIN)]]
+    )
 
 
 def review_gift_kb(manager_url: str) -> InlineKeyboardMarkup:

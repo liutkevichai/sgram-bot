@@ -10,6 +10,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import BotCommand
 
 from bot import texts
+from bot.catalog import CatalogError, load_catalog
 from bot.config import ConfigError, load_settings
 from bot.db import Database
 from bot.handlers import get_routers
@@ -30,6 +31,17 @@ async def main() -> None:
         logger.critical("Ошибка настроек: %s", e)
         sys.exit(1)
 
+    try:
+        catalog = load_catalog(settings.pdf_dir)
+    except CatalogError as e:
+        logger.critical("Ошибка каталога PDF: %s", e)
+        sys.exit(1)
+    logger.info(
+        "Каталог PDF: гайдов — %d, инструкций — %d",
+        len(catalog.guides),
+        len(catalog.instructions),
+    )
+
     db = await Database.connect(settings.db_path)
     logger.info("БД открыта: %s", settings.db_path)
 
@@ -37,8 +49,8 @@ async def main() -> None:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    # Доступны в хендлерах как аргументы `db: Database` и `settings: Settings`.
-    dp = Dispatcher(db=db, settings=settings)
+    # Доступны в хендлерах как аргументы `db: Database`, `settings: Settings`, `catalog: Catalog`.
+    dp = Dispatcher(db=db, settings=settings, catalog=catalog)
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 

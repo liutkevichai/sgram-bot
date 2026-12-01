@@ -8,9 +8,10 @@ from aiogram.methods import EditMessageText
 from aiogram.types import Chat, Message
 
 from bot import texts
+from bot.catalog import Catalog, PdfItem
 from bot.config import Settings
 from bot.handlers.menu import render_section, show
-from bot.keyboards import Section, back_kb
+from bot.keyboards import PdfCallback, Section, back_kb
 
 SETTINGS = Settings(
     bot_token="123:abc",
@@ -20,6 +21,8 @@ SETTINGS = Settings(
     db_path=None,
     admin_ids=frozenset(),
 )
+GUIDE = PdfItem(key="g1", button="Гайд", file="guides/a.pdf", message="m")
+CATALOG = Catalog(guides=(GUIDE,))
 
 
 def make_message(text: str | None) -> Message:
@@ -41,14 +44,28 @@ def make_callback(message):
 
 @pytest.mark.parametrize("section", list(Section))
 def test_every_section_has_text_and_keyboard(section):
-    text, markup = render_section(section, SETTINGS)
+    text, markup = render_section(section, SETTINGS, CATALOG)
     assert text
     assert markup.inline_keyboard
 
 
 def test_review_gift_text():
-    text, _ = render_section(Section.REVIEW_GIFT, SETTINGS)
+    text, _ = render_section(Section.REVIEW_GIFT, SETTINGS, CATALOG)
     assert text == texts.REVIEW_GIFT
+
+
+def test_pdf_section_lists_catalog_items():
+    text, markup = render_section(Section.GUIDES, SETTINGS, CATALOG)
+    assert text == texts.GUIDES
+    first_row = markup.inline_keyboard[0]
+    assert first_row[0].text == "Гайд"
+    assert PdfCallback.unpack(first_row[0].callback_data).key == "g1"
+
+
+def test_empty_pdf_section_says_so():
+    text, markup = render_section(Section.INSTRUCTIONS, SETTINGS, CATALOG)
+    assert text == texts.INSTRUCTIONS + texts.SECTION_EMPTY
+    assert len(markup.inline_keyboard) == 1  # только «Назад»
 
 
 async def test_show_edits_text_message():

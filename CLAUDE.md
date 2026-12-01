@@ -90,12 +90,15 @@ bot/
   db.py            # работа с SQLite
   texts.py         # все тексты
   keyboards.py     # inline-клавиатуры и CallbackData
+  catalog.py       # чтение и проверка catalog.toml
+  pdf.py           # отправка PDF с кешем file_id
   middlewares.py   # middleware aiogram (сохранение первого контакта)
   handlers/        # роутеры aiogram по разделам
 tests/
 files/             # PDF (в .gitignore)
 data/              # файл БД (в .gitignore)
 .env.example
+catalog.example.toml  # образец каталога PDF с пояснениями
 pyproject.toml     # зависимости (точные версии), группа dev, настройки ruff и pytest
 Dockerfile
 docker-compose.yml
