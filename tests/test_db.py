@@ -55,6 +55,31 @@ async def test_newer_db_version_rejected(tmp_path):
         await Database.connect(path)
 
 
+async def test_failed_migration_rolls_back(tmp_path, monkeypatch):
+    # Сломанная миграция не должна оставить БД наполовину изменённой.
+    path = tmp_path / "bot.db"
+    database = await Database.connect(path)
+    await database.add_user(1, "alice")
+    await database.close()
+
+    broken = "CREATE TABLE extra (id INTEGER); INSERT INTO no_such_table VALUES (1);"
+    monkeypatch.setattr("bot.db.MIGRATIONS", (*MIGRATIONS, broken))
+    with pytest.raises(Exception, match="no_such_table"):
+        await Database.connect(path)
+
+    monkeypatch.setattr("bot.db.MIGRATIONS", MIGRATIONS)
+    database = await Database.connect(path)
+    try:
+        assert await database.schema_version() == len(MIGRATIONS)
+        assert len(await fetch_users(database)) == 1
+        async with database._conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'extra'"
+        ) as cur:
+            assert await cur.fetchone() is None
+    finally:
+        await database.close()
+
+
 async def test_add_new_user(db):
     now = datetime(2026, 11, 27, 10, 15, 30, tzinfo=UTC)
     assert await db.add_user(42, "alice", now) is True

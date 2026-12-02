@@ -61,6 +61,17 @@ def test_admin_ids_invalid(raw):
         load_settings({**VALID_ENV, "ADMIN_IDS": raw})
 
 
+def test_env_example_lists_all_variables():
+    # .env.example — образец для сервера: в нём должны быть все переменные, которые читает бот.
+    example = Path(__file__).parent.parent / ".env.example"
+    keys = {
+        line.split("=", 1)[0].strip()
+        for line in example.read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    }
+    assert keys == {*REQUIRED_VARS, "ADMIN_IDS"}
+
+
 @pytest.mark.parametrize("name", ["MANAGER_URL", "CHANNEL_URL"])
 def test_url_must_be_link(name):
     with pytest.raises(ConfigError, match=name):
