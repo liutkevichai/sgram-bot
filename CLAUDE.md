@@ -102,6 +102,8 @@ catalog.example.toml  # образец каталога PDF с пояснени�
 pyproject.toml     # зависимости (точные версии), группа dev, настройки ruff и pytest
 Dockerfile
 docker-compose.yml
+.dockerignore
+DEPLOY.md          # инструкция по деплою и обновлению на VPS
 ```
 
 ## Команды
