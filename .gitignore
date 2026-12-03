@@ -16,5 +16,7 @@ __pycache__/
 .ruff_cache/
 
 # Рабочие планы
-
 plans/
+
+# Скрипты
+scripts/
