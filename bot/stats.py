@@ -4,7 +4,7 @@
 «Рассылки» — только доставленные регулярные рассылки; разовые в статистику не входят.
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from bot import texts
 from bot.db import Database
@@ -32,4 +32,14 @@ async def build_stat_text(db: Database, now: datetime | None = None) -> str:
         yesterday=format_date(yesterday),
         yesterday_users=await db.count_users(day_start, day_end),
         yesterday_broadcasts=await db.count_broadcasts(day_start, day_end),
+    )
+
+
+async def build_day_stat_text(db: Database, day: date) -> str:
+    """Текст статистики за один московский день."""
+    start, end = msk_days_to_utc(day)
+    return texts.STAT_DAY.format(
+        date=format_date(day),
+        users=await db.count_users(start, end),
+        broadcasts=await db.count_broadcasts(start, end),
     )

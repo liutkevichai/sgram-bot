@@ -11,7 +11,7 @@ import pytest
 
 from bot import texts
 from bot.db import Database
-from bot.stats import build_stat_text
+from bot.stats import build_day_stat_text, build_stat_text
 from bot.timeutil import msk_days_to_utc, parse_date
 
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
@@ -80,6 +80,21 @@ async def test_stat_text(db):
         yesterday_users=3,
         yesterday_broadcasts=1,
     )
+
+
+async def test_day_stat_text(db):
+    assert await build_day_stat_text(db, parse_date("06.12.2026")) == texts.STAT_DAY.format(
+        date="06.12.2026", users=3, broadcasts=1
+    )
+
+
+async def test_day_stat_boundaries(db):
+    # 07.12 по Москве начинается в 06.12 21:00 UTC — туда попадает только пользователь 2.
+    assert "Новых пользователей: 1" in await build_day_stat_text(db, parse_date("07.12.2026"))
+    # 05.12 по Москве: пользователь 3 (23:59:59 МСК).
+    assert "Новых пользователей: 1" in await build_day_stat_text(db, parse_date("05.12.2026"))
+    # День без пользователей и в будущем — нули, без ошибок.
+    assert "Новых пользователей: 0" in await build_day_stat_text(db, parse_date("01.01.2030"))
 
 
 async def test_stat_late_evening_uses_msk_date(db):

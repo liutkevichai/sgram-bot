@@ -78,6 +78,31 @@ async def test_stat_command(tmp_path):
     assert "Пользователей: 1" in text
 
 
+async def test_stat_day_command(tmp_path):
+    db = await Database.connect(tmp_path / "bot.db")
+    try:
+        answer = await send_through_bot(make_message(ADMIN_ID, text="/stat 01.12.2026"), db)
+    finally:
+        await db.close()
+    assert answer.await_args.args[0] == texts.STAT_DAY.format(
+        date="01.12.2026", users=0, broadcasts=0
+    )
+
+
+@pytest.mark.parametrize("arg", ["31.02.2026", "1.12.2026", "2026-12-01", "вчера"])
+async def test_stat_day_bad_date(arg):
+    # До БД дело не доходит: дата отклоняется раньше.
+    answer = await send_through_bot(make_message(ADMIN_ID, text=f"/stat {arg}"))
+    assert answer.await_args.args[0] == texts.STAT_BAD_DATE
+
+
+@pytest.mark.parametrize("text", ["/stat daily", "/stat daily 7:30", "/stat Daily off"])
+async def test_stat_daily_not_taken_as_date(text):
+    """/stat daily — этап 8; хендлер даты его не перехватывает и не ругается на «дату»."""
+    answer = await send_through_bot(make_message(ADMIN_ID, text=text))
+    assert answer.await_args.args[0] != texts.STAT_BAD_DATE
+
+
 async def test_stat_command_hidden_from_non_admin():
     answer = await send_through_bot(make_message(222, text="/stat"))
     assert answer.await_args.args[0] == texts.FALLBACK
