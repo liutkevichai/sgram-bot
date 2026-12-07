@@ -107,6 +107,37 @@ class Database:
         await self._conn.commit()
         return cur.rowcount == 1
 
+    # --- Статистика ---
+    # Границы — полуоткрытый диапазон UTC [start, end); None — без ограничения с этой стороны.
+    # Время в БД — строки ISO 8601 одного формата (utc_now_iso), поэтому их можно
+    # сравнивать как строки: порядок строк совпадает с порядком времени.
+
+    async def count_users(self, start: datetime | None = None, end: datetime | None = None) -> int:
+        """Пользователи, впервые пришедшие в бота в диапазоне времени (по first_seen)."""
+        return await self._count_in_range("first_seen", "1", start, end)
+
+    async def count_broadcasts(
+        self, start: datetime | None = None, end: datetime | None = None
+    ) -> int:
+        """Доставленные регулярные рассылки в диапазоне времени (по broadcast_at)."""
+        return await self._count_in_range("broadcast_at", "broadcast_sent = 1", start, end)
+
+    async def _count_in_range(
+        self, column: str, condition: str, start: datetime | None, end: datetime | None
+    ) -> int:
+        # column и condition — только константы из кода выше, не пользовательский ввод.
+        sql = f"SELECT COUNT(*) FROM users WHERE {condition}"
+        params: list[str] = []
+        if start is not None:
+            sql += f" AND {column} >= ?"
+            params.append(utc_now_iso(start))
+        if end is not None:
+            sql += f" AND {column} < ?"
+            params.append(utc_now_iso(end))
+        async with self._conn.execute(sql, params) as cur:
+            row = await cur.fetchone()
+        return row[0]
+
     # --- Кеш PDF (используется с этапа 4) ---
 
     async def get_pdf(self, file_name: str) -> CachedPdf | None:

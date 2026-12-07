@@ -1,11 +1,22 @@
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import BotCommandScopeChat, BotCommandScopeDefault, Chat, Message, User
+from aiogram.types import (
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
+    Chat,
+    Message,
+    Update,
+    User,
+)
 
+from bot import texts
 from bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_commands
 from bot.config import Settings
+from bot.db import Database
 from bot.filters import IsAdmin
 from bot.handlers import admin, fallback, get_routers
 
@@ -20,14 +31,71 @@ SETTINGS = Settings(
 )
 
 
-def make_message(user_id: int, chat_type: str = "private") -> Message:
+def make_message(user_id: int, chat_type: str = "private", text: str = "/admin") -> Message:
     return Message(
         message_id=1,
         date=datetime.now(UTC),
         chat=Chat(id=user_id, type=chat_type),
         from_user=User(id=user_id, is_bot=False, first_name="Тест"),
-        text="/admin",
+        text=text,
     )
+
+
+async def send_through_bot(message: Message, db: Database | None = None) -> AsyncMock:
+    """Прогоняет сообщение через диспетчер со всеми роутерами бота, как при реальной работе.
+
+    Возвращает заглушку Message.answer: по ней видно, что бот ответил. В сеть ничего не уходит.
+    """
+    dp = Dispatcher(settings=SETTINGS, db=db)
+    dp.include_routers(*get_routers())
+    bot = Bot(token="123:abc")
+    try:
+        with patch.object(Message, "answer", AsyncMock()) as answer:
+            await dp.feed_update(bot, Update(update_id=1, message=message))
+    finally:
+        # Роутеры — общие объекты модулей, а aiogram не даёт подключить роутер второй раз.
+        # Отцепляем их, чтобы следующий тест мог собрать диспетчер заново.
+        for router in get_routers():
+            router._parent_router = None
+    return answer
+
+
+async def test_admin_command_shows_help():
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"))
+    answer.assert_awaited_once()
+    assert answer.await_args.args[0] == texts.ADMIN_HELP
+
+
+async def test_stat_command(tmp_path):
+    db = await Database.connect(tmp_path / "bot.db")
+    try:
+        await db.add_user(500, "buyer")
+        answer = await send_through_bot(make_message(ADMIN_ID, text="/stat"), db)
+    finally:
+        await db.close()
+    text = answer.await_args.args[0]
+    assert text.startswith("📊 <b>Статистика бота</b>")
+    assert "Пользователей: 1" in text
+
+
+async def test_stat_command_hidden_from_non_admin():
+    answer = await send_through_bot(make_message(222, text="/stat"))
+    assert answer.await_args.args[0] == texts.FALLBACK
+
+
+@pytest.mark.parametrize(
+    ("user_id", "chat_type"),
+    [(222, "private"), (ADMIN_ID, "group")],
+    ids=["not-admin", "admin-in-group"],
+)
+async def test_admin_command_hidden_from_others(user_id, chat_type):
+    answer = await send_through_bot(make_message(user_id, chat_type, text="/admin"))
+    if chat_type == "private":
+        # Не-админ получает обычный ответ на непонятное сообщение, как будто команды нет.
+        assert answer.await_args.args[0] == texts.FALLBACK
+    else:
+        # В группе бот молчит: fallback отвечает только в личном чате.
+        answer.assert_not_awaited()
 
 
 async def test_is_admin_passes_admin():
