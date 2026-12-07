@@ -12,6 +12,9 @@ dependencies = [
     "aiogram==3.34.0",
     "aiosqlite==0.22.1",
     "python-dotenv==1.2.4",
+    # База часовых поясов для zoneinfo (Europe/Moscow): на Windows её в Python нет,
+    # в Docker-образе не зависим от системного пакета.
+    "tzdata==2026.6",
 ]
 
 [dependency-groups]

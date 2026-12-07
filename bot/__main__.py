@@ -7,21 +7,15 @@ import sys
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import BotCommand
 
-from bot import texts
 from bot.catalog import CatalogError, load_catalog
+from bot.commands import setup_commands
 from bot.config import ConfigError, load_settings
 from bot.db import Database
 from bot.handlers import get_routers
 from bot.middlewares import SaveUserMiddleware
 
 logger = logging.getLogger(__name__)
-
-BOT_COMMANDS = [
-    BotCommand(command="start", description=texts.CMD_START),
-    BotCommand(command="menu", description=texts.CMD_MENU),
-]
 
 
 async def main() -> None:
@@ -55,7 +49,7 @@ async def main() -> None:
     dp.include_routers(*get_routers())
 
     try:
-        await bot.set_my_commands(BOT_COMMANDS)
+        await setup_commands(bot, settings.admin_ids)
         me = await bot.get_me()
         logger.info("Бот @%s запущен (long polling)", me.username)
         await dp.start_polling(bot)

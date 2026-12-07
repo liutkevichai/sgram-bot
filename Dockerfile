@@ -30,7 +30,7 @@ COPY pyproject.toml ./
 # Что копировать НЕ нужно (.env, .venv, БД, PDF...), перечислено в файле .dockerignore.
 COPY bot ./bot
 
-# Устанавливаем бота и его зависимости (aiogram, aiosqlite, python-dotenv) точно тех версий,
+# Устанавливаем бота и его зависимости (aiogram, aiosqlite, python-dotenv, tzdata) точно тех версий,
 # что записаны в pyproject.toml. Без "-e" и без группы dev: ruff и pytest на сервере не нужны.
 RUN pip install .
 
