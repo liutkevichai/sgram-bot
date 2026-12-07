@@ -6,13 +6,14 @@
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message
+from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
 from bot.db import Database
+from bot.export import build_users_csv, csv_file_name
 from bot.filters import IsAdmin
 from bot.stats import build_day_stat_text, build_stat_text
-from bot.timeutil import parse_date
+from bot.timeutil import parse_date, today_msk
 
 router = Router(name="admin")
 router.message.filter(IsAdmin())
@@ -40,3 +41,12 @@ async def cmd_stat_day(message: Message, command: CommandObject, db: Database) -
         await message.answer(texts.STAT_BAD_DATE)
         return
     await message.answer(await build_day_stat_text(db, day))
+
+
+@router.message(Command("csv"))
+async def cmd_csv(message: Message, db: Database) -> None:
+    users = await db.all_users()
+    await message.answer_document(
+        BufferedInputFile(build_users_csv(users), filename=csv_file_name(today_msk())),
+        caption=texts.CSV_CAPTION.format(count=len(users)),
+    )

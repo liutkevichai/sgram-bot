@@ -42,6 +42,18 @@ def utc_now_iso(now: datetime | None = None) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class UserRow:
+    """Строка таблицы users как есть: время — строки ISO 8601 в UTC."""
+
+    user_id: int
+    username: str | None
+    first_seen: str
+    broadcast_sent: int
+    broadcast_at: str | None
+    broadcast_failed_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class CachedPdf:
     file_id: str
     file_size: int
@@ -106,6 +118,15 @@ class Database:
         )
         await self._conn.commit()
         return cur.rowcount == 1
+
+    async def all_users(self) -> list[UserRow]:
+        """Вся таблица users по порядку первого контакта (для выгрузки /csv)."""
+        async with self._conn.execute(
+            "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at, "
+            "broadcast_failed_at FROM users ORDER BY first_seen, user_id"
+        ) as cur:
+            rows = await cur.fetchall()
+        return [UserRow(*row) for row in rows]
 
     # --- Статистика ---
     # Границы — полуоткрытый диапазон UTC [start, end); None — без ограничения с этой стороны.
