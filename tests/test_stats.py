@@ -2,7 +2,8 @@
 
 «Сейчас» = 07.12.2026 13:00 МСК (10:00 UTC). Тогда:
 - вчера = 06.12 по Москве = [05.12 21:00 UTC, 06.12 21:00 UTC);
-- 30 дней = 08.11–07.12 по Москве = [07.11 21:00 UTC, 07.12 21:00 UTC).
+- 30 дней = 08.11–07.12 по Москве = [07.11 21:00 UTC, 07.12 21:00 UTC);
+- 7 дней = 01.12–07.12 по Москве = [30.11 21:00 UTC, 07.12 21:00 UTC).
 """
 
 from datetime import UTC, datetime
@@ -76,6 +77,10 @@ async def test_stat_text(db):
         month_last="07.12.2026",
         month_users=6,
         month_broadcasts=1,
+        week_first="01.12.2026",
+        week_last="07.12.2026",
+        week_users=5,  # все, кроме 5 и 6
+        week_broadcasts=1,
         yesterday="06.12.2026",
         yesterday_users=3,
         yesterday_broadcasts=1,
@@ -84,17 +89,41 @@ async def test_stat_text(db):
 
 async def test_day_stat_text(db):
     assert await build_day_stat_text(db, parse_date("06.12.2026")) == texts.STAT_DAY.format(
-        date="06.12.2026", users=3, broadcasts=1
+        date="06.12.2026",
+        total_users=6,  # все, кроме 2 (он пришёл уже 07.12)
+        total_broadcasts=2,  # 1 и 5
+        month_first="07.11.2026",
+        month_last="06.12.2026",
+        month_users=6,  # все, кроме 2; 6 (07.11 23:59:59) — уже в периоде
+        month_broadcasts=1,  # рассылка 5 была 01.11
+        week_first="30.11.2026",
+        week_last="06.12.2026",
+        week_users=4,  # 1, 3, 4, 7
+        week_broadcasts=1,
+        day_users=3,  # 1, 4, 7
+        day_broadcasts=1,
     )
 
 
+async def test_day_stat_total_is_on_date(db):
+    # «Всего на 05.12» не включает то, что было позже: пользователи 3, 5, 6; рассылка только 5.
+    text = await build_day_stat_text(db, parse_date("05.12.2026"))
+    assert "Пользователей: 3\nОтправлено рассылок: 1" in text
+
+
 async def test_day_stat_boundaries(db):
+    def day_part(text: str) -> str:  # последний блок — «За ДД.ММ.ГГГГ»
+        return text.rsplit("\n\n", 1)[1]
+
     # 07.12 по Москве начинается в 06.12 21:00 UTC — туда попадает только пользователь 2.
-    assert "Новых пользователей: 1" in await build_day_stat_text(db, parse_date("07.12.2026"))
+    text = await build_day_stat_text(db, parse_date("07.12.2026"))
+    assert "Новых пользователей: 1" in day_part(text)
     # 05.12 по Москве: пользователь 3 (23:59:59 МСК).
-    assert "Новых пользователей: 1" in await build_day_stat_text(db, parse_date("05.12.2026"))
-    # День без пользователей и в будущем — нули, без ошибок.
-    assert "Новых пользователей: 0" in await build_day_stat_text(db, parse_date("01.01.2030"))
+    text = await build_day_stat_text(db, parse_date("05.12.2026"))
+    assert "Новых пользователей: 1" in day_part(text)
+    # День без пользователей и в будущем — за день нули, без ошибок.
+    text = await build_day_stat_text(db, parse_date("01.01.2030"))
+    assert "Новых пользователей: 0" in day_part(text)
 
 
 async def test_stat_late_evening_uses_msk_date(db):

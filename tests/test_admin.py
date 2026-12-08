@@ -84,9 +84,7 @@ async def test_stat_day_command(tmp_path):
         answer = await send_through_bot(make_message(ADMIN_ID, text="/stat 01.12.2026"), db)
     finally:
         await db.close()
-    assert answer.await_args.args[0] == texts.STAT_DAY.format(
-        date="01.12.2026", users=0, broadcasts=0
-    )
+    assert answer.await_args.args[0].startswith("📊 <b>Статистика бота на 01.12.2026</b>")
 
 
 @pytest.mark.parametrize("arg", ["31.02.2026", "1.12.2026", "2026-12-01", "вчера"])
