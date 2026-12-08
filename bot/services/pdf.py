@@ -8,8 +8,8 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import FSInputFile, InlineKeyboardMarkup
 from aiogram.utils.chat_action import ChatActionSender
 
-from bot.catalog import MAX_FILE_SIZE, PdfItem
 from bot.db import Database
+from bot.services.catalog import MAX_FILE_SIZE, PdfItem
 
 logger = logging.getLogger(__name__)
 

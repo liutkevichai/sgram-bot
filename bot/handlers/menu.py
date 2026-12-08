@@ -5,9 +5,9 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from bot import texts
-from bot.catalog import Catalog, PdfItem
 from bot.config import Settings
-from bot.keyboards import MenuCallback, Section, main_menu_kb, pdf_list_kb, review_gift_kb
+from bot.services.catalog import Catalog, PdfItem
+from bot.tg.keyboards import MenuCallback, Section, main_menu_kb, pdf_list_kb, review_gift_kb
 
 router = Router(name="menu")
 

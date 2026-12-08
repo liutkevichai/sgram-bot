@@ -6,7 +6,7 @@ from aiogram.types import Message
 
 from bot import texts
 from bot.config import Settings
-from bot.keyboards import main_menu_kb
+from bot.tg.keyboards import main_menu_kb
 
 router = Router(name="start")
 

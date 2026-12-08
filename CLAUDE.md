@@ -31,7 +31,7 @@ Telegram-бот магазина SexyGram. Покупатели приходят
   - URL-кнопки для чата с менеджером и канала.
   - На каждый `callback_query` обязательно вызывай `callback.answer()`.
   - Схема `callback_data` (ограничение 64 байта): используй `CallbackData`-фабрики aiogram, а не склейку строк.
-- Регистрируй команды бота (`set_my_commands`, модуль `bot/commands.py`): всем — `/start`, `/menu`; админам (scope чата каждого админа) — ещё и админ-команды.
+- Регистрируй команды бота (`set_my_commands`, модуль `bot/tg/commands.py`): всем — `/start`, `/menu`; админам (scope чата каждого админа) — ещё и админ-команды.
 - **PDF** лежат на сервере в папке (путь берётся из `.env`). Файл отправляется через `FSInputFile`. Полученный от Telegram `file_id` кешируется в БД, чтобы повторно не загружать файл. Лимит Telegram на отправку файла ботом — 50 МБ.
 - **Каталог PDF** — файл `catalog.toml` в папке `PDF_DIR` (читается через `tomllib`): для каждого гайда/инструкции — подпись кнопки, имя файла, сопроводительное сообщение. Это исключение из правила «все тексты в `texts.py`»: новый гайд добавляется без правки кода. Каталог проверяется при старте.
 - PDF может быть заменён на сервере: перед отправкой сравниваются размер и дата изменения файла с сохранёнными в БД; если отличаются — файл загружается заново, `file_id` обновляется.
@@ -90,11 +90,20 @@ bot/
   config.py        # загрузка и проверка .env
   db.py            # работа с SQLite
   texts.py         # все тексты
-  keyboards.py     # inline-клавиатуры и CallbackData
-  catalog.py       # чтение и проверка catalog.toml
-  pdf.py           # отправка PDF с кешем file_id
-  middlewares.py   # middleware aiogram (сохранение первого контакта)
-  handlers/        # роутеры aiogram по разделам
+  timeutil.py      # московское время, переводы в UTC и обратно
+  tg/              # связка с aiogram
+    commands.py    #   меню команд (set_my_commands)
+    filters.py     #   фильтр админа
+    keyboards.py   #   inline-клавиатуры и CallbackData
+    middlewares.py #   middleware (сохранение первого контакта)
+  handlers/        # роутеры aiogram по разделам: принимают апдейты, вызывают сервисы
+  services/        # логика бота без хендлеров (сюда же — рассылки, аккаунт менеджера)
+    catalog.py     #   чтение и проверка catalog.toml
+    pdf.py         #   отправка PDF с кешем file_id
+    stats.py       #   тексты статистики
+    export.py      #   выгрузка CSV
+    daily_stat.py  #   ежедневный отчёт админам
+    scheduler.py   #   фоновый планировщик
 tests/
 files/             # PDF (в .gitignore)
 data/              # файл БД (в .gitignore)

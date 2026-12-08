@@ -8,10 +8,10 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendDocument
 from aiogram.types import FSInputFile
 
-from bot import pdf as pdf_module
-from bot.catalog import PdfItem
 from bot.db import Database
-from bot.pdf import PdfUnavailable, send_pdf
+from bot.services import pdf as pdf_module
+from bot.services.catalog import PdfItem
+from bot.services.pdf import PdfUnavailable, send_pdf
 
 ITEM = PdfItem(key="k", button="Гайд", file="guides/a.pdf", message="<b>Гайд</b>")
 CHAT = 42

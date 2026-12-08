@@ -6,11 +6,11 @@ from aiogram import Bot, Router
 from aiogram.types import CallbackQuery
 
 from bot import texts
-from bot.catalog import Catalog
 from bot.config import Settings
 from bot.db import Database
-from bot.keyboards import PdfCallback, to_main_menu_kb
-from bot.pdf import PdfUnavailable, send_pdf
+from bot.services.catalog import Catalog
+from bot.services.pdf import PdfUnavailable, send_pdf
+from bot.tg.keyboards import PdfCallback, to_main_menu_kb
 
 logger = logging.getLogger(__name__)
 

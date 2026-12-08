@@ -8,10 +8,10 @@ from aiogram.methods import EditMessageText
 from aiogram.types import Chat, Message
 
 from bot import texts
-from bot.catalog import Catalog, PdfItem
 from bot.config import Settings
 from bot.handlers.menu import render_section, show
-from bot.keyboards import PdfCallback, Section, back_kb
+from bot.services.catalog import Catalog, PdfItem
+from bot.tg.keyboards import PdfCallback, Section, back_kb
 
 SETTINGS = Settings(
     bot_token="123:abc",

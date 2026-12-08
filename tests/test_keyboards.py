@@ -1,8 +1,8 @@
 import pytest
 
 from bot import texts
-from bot.catalog import PdfItem, item_key
-from bot.keyboards import (
+from bot.services.catalog import PdfItem, item_key
+from bot.tg.keyboards import (
     MenuCallback,
     PdfCallback,
     Section,

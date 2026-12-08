@@ -2,10 +2,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from bot import texts
-from bot.catalog import Catalog, PdfItem
 from bot.handlers.pdf import on_pdf
-from bot.keyboards import PdfCallback
-from bot.pdf import PdfUnavailable
+from bot.services.catalog import Catalog, PdfItem
+from bot.services.pdf import PdfUnavailable
+from bot.tg.keyboards import PdfCallback
 
 ITEM = PdfItem(key="g1", button="Гайд", file="guides/a.pdf", message="m")
 CATALOG = Catalog(guides=(ITEM,))

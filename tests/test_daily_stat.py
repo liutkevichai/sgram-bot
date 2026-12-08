@@ -7,14 +7,14 @@ import pytest
 from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError
 
 from bot.config import Settings
-from bot.daily_stat import (
+from bot.db import Database
+from bot.services.daily_stat import (
     enable_daily_stat,
     is_due,
     next_report_date,
     parse_daily_args,
     send_daily_reports,
 )
-from bot.db import Database
 from bot.timeutil import MSK
 
 

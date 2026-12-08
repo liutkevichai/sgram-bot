@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
-from bot.scheduler import Scheduler
+from bot.services.scheduler import Scheduler
 
 NOW = datetime(2026, 12, 8, 6, 0, tzinfo=UTC)
 

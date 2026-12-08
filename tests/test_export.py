@@ -7,8 +7,8 @@ from aiogram.types import BufferedInputFile, Chat, Message, User
 
 from bot import texts
 from bot.db import Database, UserRow
-from bot.export import build_users_csv, csv_file_name
 from bot.handlers.admin import cmd_csv
+from bot.services.export import build_users_csv, csv_file_name
 
 USERS = [
     # Пришёл в 23:30 МСК 04.12 (20:30 UTC), рассылка доставлена.

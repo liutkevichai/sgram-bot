@@ -2,7 +2,7 @@ import pytest
 from aiogram.types import User
 
 from bot.db import Database
-from bot.middlewares import SaveUserMiddleware
+from bot.tg.middlewares import SaveUserMiddleware
 
 
 @pytest.fixture

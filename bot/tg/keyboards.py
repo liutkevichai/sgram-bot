@@ -7,7 +7,7 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot import texts
-from bot.catalog import PdfItem
+from bot.services.catalog import PdfItem
 
 
 class Section(StrEnum):

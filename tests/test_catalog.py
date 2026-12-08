@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from bot import catalog as catalog_module
-from bot.catalog import CatalogError, PdfItem, item_key, load_catalog, normalize_file
+from bot.services import catalog as catalog_module
+from bot.services.catalog import CatalogError, PdfItem, item_key, load_catalog, normalize_file
 
 EXAMPLE = Path(__file__).parent.parent / "catalog.example.toml"
 

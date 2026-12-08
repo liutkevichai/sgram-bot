@@ -10,14 +10,14 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
-from bot.catalog import CatalogError, load_catalog
-from bot.commands import setup_commands
 from bot.config import ConfigError, load_settings
-from bot.daily_stat import send_daily_reports
 from bot.db import Database
 from bot.handlers import get_routers
-from bot.middlewares import SaveUserMiddleware
-from bot.scheduler import Scheduler
+from bot.services.catalog import CatalogError, load_catalog
+from bot.services.daily_stat import send_daily_reports
+from bot.services.scheduler import Scheduler
+from bot.tg.commands import setup_commands
+from bot.tg.middlewares import SaveUserMiddleware
 
 logger = logging.getLogger(__name__)
 

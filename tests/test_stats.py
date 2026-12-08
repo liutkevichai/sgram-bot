@@ -12,7 +12,7 @@ import pytest
 
 from bot import texts
 from bot.db import Database
-from bot.stats import build_day_stat_text, build_stat_text
+from bot.services.stats import build_day_stat_text, build_stat_text
 from bot.timeutil import msk_days_to_utc, parse_date
 
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)

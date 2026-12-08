@@ -9,11 +9,11 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
-from bot.daily_stat import enable_daily_stat, parse_daily_args
 from bot.db import Database
-from bot.export import build_users_csv, csv_file_name
-from bot.filters import IsAdmin
-from bot.stats import build_day_stat_text, build_stat_text
+from bot.services.daily_stat import enable_daily_stat, parse_daily_args
+from bot.services.export import build_users_csv, csv_file_name
+from bot.services.stats import build_day_stat_text, build_stat_text
+from bot.tg.filters import IsAdmin
 from bot.timeutil import format_date, format_time, now_utc, parse_date, today_msk
 
 router = Router(name="admin")

@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 from bot.config import Settings
 from bot.db import Database
-from bot.stats import build_stat_text
+from bot.services.stats import build_stat_text
 from bot.timeutil import format_time, parse_time, to_msk
 
 logger = logging.getLogger(__name__)

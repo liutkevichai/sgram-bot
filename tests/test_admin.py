@@ -14,11 +14,11 @@ from aiogram.types import (
 )
 
 from bot import texts
-from bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_commands
 from bot.config import Settings
 from bot.db import Database
-from bot.filters import IsAdmin
 from bot.handlers import admin, fallback, get_routers
+from bot.tg.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_commands
+from bot.tg.filters import IsAdmin
 
 ADMIN_ID = 111
 SETTINGS = Settings(
