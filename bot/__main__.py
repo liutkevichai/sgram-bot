@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import sys
+from contextlib import suppress
+from functools import partial
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -11,9 +13,11 @@ from aiogram.enums import ParseMode
 from bot.catalog import CatalogError, load_catalog
 from bot.commands import setup_commands
 from bot.config import ConfigError, load_settings
+from bot.daily_stat import send_daily_reports
 from bot.db import Database
 from bot.handlers import get_routers
 from bot.middlewares import SaveUserMiddleware
+from bot.scheduler import Scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -48,12 +52,22 @@ async def main() -> None:
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 
+    scheduler = Scheduler(
+        [("ежедневный отчёт", partial(send_daily_reports, bot, db, settings))],
+    )
+    scheduler_task: asyncio.Task | None = None
     try:
         await setup_commands(bot, settings.admin_ids)
         me = await bot.get_me()
+        scheduler_task = asyncio.create_task(scheduler.run())
         logger.info("Бот @%s запущен (long polling)", me.username)
         await dp.start_polling(bot)
     finally:
+        # Сначала останавливаем планировщик: ему нужны соединение с Telegram и БД.
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await scheduler_task
         await bot.session.close()
         await db.close()
 

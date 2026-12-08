@@ -1,4 +1,4 @@
-"""Работа с SQLite: подключение, миграции, пользователи и кеш PDF."""
+"""Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов."""
 
 import logging
 from dataclasses import dataclass
@@ -32,6 +32,19 @@ MIGRATIONS: tuple[str, ...] = (
         file_mtime REAL NOT NULL
     );
     """,
+    # 2: настройки админов (ежедневный отчёт) и служебные значения «ключ → значение»
+    """
+    CREATE TABLE admin_settings (
+        admin_id             INTEGER PRIMARY KEY,
+        daily_stat_time      TEXT NULL,
+        daily_stat_last_date TEXT NULL
+    );
+
+    CREATE TABLE state (
+        key   TEXT PRIMARY KEY,
+        value TEXT NULL
+    );
+    """,
 )
 
 
@@ -51,6 +64,19 @@ class UserRow:
     broadcast_sent: int
     broadcast_at: str | None
     broadcast_failed_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DailyStatSetting:
+    """Настройка ежедневного отчёта админа.
+
+    `time` — `ЧЧ:ММ` по Москве, None — отчёт выключен; `last_date` — московская дата
+    последнего отчёта в формате ISO (`2026-12-08`), None — ещё не отправлялся.
+    """
+
+    admin_id: int
+    time: str | None
+    last_date: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +184,66 @@ class Database:
         async with self._conn.execute(sql, params) as cur:
             row = await cur.fetchone()
         return row[0]
+
+    # --- Ежедневный отчёт админам ---
+
+    async def get_daily_stat(self, admin_id: int) -> DailyStatSetting | None:
+        async with self._conn.execute(
+            "SELECT admin_id, daily_stat_time, daily_stat_last_date "
+            "FROM admin_settings WHERE admin_id = ?",
+            (admin_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return DailyStatSetting(*row) if row else None
+
+    async def set_daily_stat(
+        self, admin_id: int, time: str | None, sent_date: str | None = None
+    ) -> None:
+        """Сохраняет время отчёта (None — выключить).
+
+        `sent_date` — считать отчёт за эту дату уже отправленным; None — дату последнего
+        отчёта не трогать. Время и дата меняются вместе, одним запросом.
+        """
+        await self._conn.execute(
+            "INSERT INTO admin_settings (admin_id, daily_stat_time, daily_stat_last_date) "
+            "VALUES (?, ?, ?) "
+            "ON CONFLICT (admin_id) DO UPDATE SET "
+            "daily_stat_time = excluded.daily_stat_time, "
+            "daily_stat_last_date = COALESCE(excluded.daily_stat_last_date, daily_stat_last_date)",
+            (admin_id, time, sent_date),
+        )
+        await self._conn.commit()
+
+    async def daily_stat_subscribers(self) -> list[DailyStatSetting]:
+        """Все админы с включённым ежедневным отчётом (в том числе удалённые из ADMIN_IDS)."""
+        async with self._conn.execute(
+            "SELECT admin_id, daily_stat_time, daily_stat_last_date FROM admin_settings "
+            "WHERE daily_stat_time IS NOT NULL ORDER BY admin_id"
+        ) as cur:
+            rows = await cur.fetchall()
+        return [DailyStatSetting(*row) for row in rows]
+
+    async def mark_daily_stat_sent(self, admin_id: int, sent_date: str) -> None:
+        await self._conn.execute(
+            "UPDATE admin_settings SET daily_stat_last_date = ? WHERE admin_id = ?",
+            (sent_date, admin_id),
+        )
+        await self._conn.commit()
+
+    # --- Служебные значения «ключ → значение» (используются с этапа 9) ---
+
+    async def get_state(self, key: str) -> str | None:
+        async with self._conn.execute("SELECT value FROM state WHERE key = ?", (key,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def set_state(self, key: str, value: str | None) -> None:
+        await self._conn.execute(
+            "INSERT INTO state (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        await self._conn.commit()
 
     # --- Кеш PDF (используется с этапа 4) ---
 

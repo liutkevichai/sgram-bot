@@ -9,11 +9,12 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
+from bot.daily_stat import enable_daily_stat, parse_daily_args
 from bot.db import Database
 from bot.export import build_users_csv, csv_file_name
 from bot.filters import IsAdmin
 from bot.stats import build_day_stat_text, build_stat_text
-from bot.timeutil import parse_date, today_msk
+from bot.timeutil import format_date, format_time, now_utc, parse_date, today_msk
 
 router = Router(name="admin")
 router.message.filter(IsAdmin())
@@ -21,9 +22,14 @@ router.callback_query.filter(IsAdmin())
 
 
 @router.message(Command("admin"))
-async def cmd_admin(message: Message) -> None:
-    # Этап 8 добавит сюда настройку ежедневного отчёта, этап 9 — состояние аккаунта менеджера.
-    await message.answer(texts.ADMIN_HELP)
+async def cmd_admin(message: Message, db: Database) -> None:
+    # Этап 9 добавит сюда состояние аккаунта менеджера.
+    setting = await db.get_daily_stat(message.from_user.id)
+    if setting and setting.time:
+        daily = texts.DAILY_STATUS_ON.format(time=setting.time)
+    else:
+        daily = texts.DAILY_STATUS_OFF
+    await message.answer(texts.ADMIN_HELP.format(daily=daily))
 
 
 # Только /stat без параметров; /stat ДД.ММ.ГГГГ и /stat daily — отдельные хендлеры.
@@ -32,7 +38,30 @@ async def cmd_stat(message: Message, db: Database) -> None:
     await message.answer(await build_stat_text(db))
 
 
-# /stat с параметром, кроме /stat daily … (этап 8): параметр — дата ДД.ММ.ГГГГ.
+# /stat daily, /stat daily ЧЧ:ММ, /stat daily off — ежедневный отчёт этому админу.
+@router.message(Command("stat", magic=F.args.lower().startswith("daily")))
+async def cmd_stat_daily(message: Message, command: CommandObject, db: Database) -> None:
+    try:
+        report_time = parse_daily_args(command.args)
+    except ValueError:
+        await message.answer(texts.DAILY_BAD_ARGS)
+        return
+
+    admin_id = message.from_user.id
+    if report_time is None:
+        await db.set_daily_stat(admin_id, None)
+        await message.answer(texts.DAILY_OFF)
+        return
+
+    now = now_utc()
+    next_date = await enable_daily_stat(db, admin_id, report_time, now)
+    day = texts.DAILY_TODAY if next_date == today_msk(now) else texts.DAILY_TOMORROW
+    await message.answer(
+        texts.DAILY_ON.format(time=format_time(report_time), day=day, date=format_date(next_date))
+    )
+
+
+# /stat с параметром, кроме /stat daily …: параметр — дата ДД.ММ.ГГГГ.
 @router.message(Command("stat", magic=F.args & ~F.args.lower().startswith("daily")))
 async def cmd_stat_day(message: Message, command: CommandObject, db: Database) -> None:
     try:

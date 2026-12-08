@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from bot.db import MIGRATIONS, CachedPdf, Database, utc_now_iso
+from bot.db import MIGRATIONS, CachedPdf, DailyStatSetting, Database, utc_now_iso
 
 
 @pytest.fixture
@@ -106,6 +106,45 @@ def test_utc_now_iso_converts_to_utc():
 
 def test_utc_now_iso_default_is_utc():
     assert utc_now_iso().endswith("+00:00")
+
+
+async def test_daily_stat_settings(db):
+    assert await db.get_daily_stat(1) is None
+    await db.set_daily_stat(1, "09:00")
+    assert await db.get_daily_stat(1) == DailyStatSetting(1, "09:00", None)
+
+    await db.mark_daily_stat_sent(1, "2026-12-08")
+    # Смена времени без sent_date не трогает дату последнего отчёта.
+    await db.set_daily_stat(1, "07:30")
+    assert await db.get_daily_stat(1) == DailyStatSetting(1, "07:30", "2026-12-08")
+    await db.set_daily_stat(1, "08:00", "2026-12-09")
+    assert await db.get_daily_stat(1) == DailyStatSetting(1, "08:00", "2026-12-09")
+
+
+async def test_daily_stat_subscribers(db):
+    await db.set_daily_stat(2, "10:00")
+    await db.set_daily_stat(1, "09:00")
+    await db.set_daily_stat(3, None)  # выключено
+    assert [s.admin_id for s in await db.daily_stat_subscribers()] == [1, 2]
+
+
+async def test_daily_stat_survives_reopen(tmp_path):
+    path = tmp_path / "bot.db"
+    database = await Database.connect(path)
+    await database.set_daily_stat(1, "09:00")
+    await database.close()
+    database = await Database.connect(path)
+    try:
+        assert (await database.get_daily_stat(1)).time == "09:00"
+    finally:
+        await database.close()
+
+
+async def test_state_roundtrip(db):
+    assert await db.get_state("key") is None
+    await db.set_state("key", "один")
+    await db.set_state("key", "два")
+    assert await db.get_state("key") == "два"
 
 
 async def test_pdf_cache_roundtrip(db):

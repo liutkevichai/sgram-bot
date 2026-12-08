@@ -60,10 +60,25 @@ async def send_through_bot(message: Message, db: Database | None = None) -> Asyn
     return answer
 
 
-async def test_admin_command_shows_help():
-    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"))
+@pytest.fixture
+async def db(tmp_path):
+    database = await Database.connect(tmp_path / "bot.db")
+    yield database
+    await database.close()
+
+
+async def test_admin_command_shows_help(db):
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     answer.assert_awaited_once()
-    assert answer.await_args.args[0] == texts.ADMIN_HELP
+    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(daily=texts.DAILY_STATUS_OFF)
+
+
+async def test_admin_command_shows_daily_setting(db):
+    await db.set_daily_stat(ADMIN_ID, "07:30")
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
+    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
+        daily=texts.DAILY_STATUS_ON.format(time="07:30")
+    )
 
 
 async def test_stat_command(tmp_path):
@@ -94,11 +109,35 @@ async def test_stat_day_bad_date(arg):
     assert answer.await_args.args[0] == texts.STAT_BAD_DATE
 
 
-@pytest.mark.parametrize("text", ["/stat daily", "/stat daily 7:30", "/stat Daily off"])
-async def test_stat_daily_not_taken_as_date(text):
-    """/stat daily — этап 8; хендлер даты его не перехватывает и не ругается на «дату»."""
-    answer = await send_through_bot(make_message(ADMIN_ID, text=text))
-    assert answer.await_args.args[0] != texts.STAT_BAD_DATE
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("/stat daily", "09:00"), ("/stat daily 7:30", "07:30"), ("/stat Daily 23:59", "23:59")],
+)
+async def test_stat_daily_on(db, text, expected):
+    answer = await send_through_bot(make_message(ADMIN_ID, text=text), db)
+    reply = answer.await_args.args[0]
+    assert reply.startswith(f"✅ Ежедневная статистика включена, приходит в {expected} по Москве")
+    assert (await db.get_daily_stat(ADMIN_ID)).time == expected
+
+
+async def test_stat_daily_off(db):
+    await db.set_daily_stat(ADMIN_ID, "09:00")
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/stat daily OFF"), db)
+    assert answer.await_args.args[0] == texts.DAILY_OFF
+    assert (await db.get_daily_stat(ADMIN_ID)).time is None
+
+
+@pytest.mark.parametrize("arg", ["daily 25:00", "daily 9", "daily 9:00 off", "dailyx"])
+async def test_stat_daily_bad_args(db, arg):
+    answer = await send_through_bot(make_message(ADMIN_ID, text=f"/stat {arg}"), db)
+    assert answer.await_args.args[0] == texts.DAILY_BAD_ARGS
+    assert await db.get_daily_stat(ADMIN_ID) is None
+
+
+async def test_stat_daily_hidden_from_non_admin(db):
+    answer = await send_through_bot(make_message(222, text="/stat daily"), db)
+    assert answer.await_args.args[0] == texts.FALLBACK
+    assert await db.get_daily_stat(222) is None
 
 
 async def test_stat_command_hidden_from_non_admin():
