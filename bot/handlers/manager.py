@@ -34,6 +34,7 @@ from bot import texts
 from bot.services.manager import (
     PASSWORD_TIMEOUT,
     QR_LOGIN_TIMEOUT,
+    AlreadyConnectedError,
     LoginAttempt,
     LoginBusyError,
     LogoutResult,
@@ -98,11 +99,23 @@ async def cancel_login(
 async def finish_login(
     bot: Bot, chat_id: int, attempt: LoginAttempt, state: FSMContext, manager: ManagerAccount
 ) -> None:
-    """Вход выполнен: сообщить админу, загрузить контакты, закрыть попытку."""
+    """Вход выполнен: сообщить админу, загрузить контакты, закрыть попытку.
+
+    Если задан MANAGER_USER_ID, а отсканировал другой аккаунт, — выйти из него и сообщить.
+    """
     await state.clear()
+    if not manager.is_expected_account(attempt.user):
+        await manager.reject_login(attempt)
+        await bot.send_message(
+            chat_id, texts.MANAGER_WRONG_ACCOUNT.format(name=escape(display_name(attempt.user)))
+        )
+        return
     try:
         await bot.send_message(
-            chat_id, texts.MANAGER_LOGIN_OK.format(name=escape(display_name(attempt.user)))
+            chat_id,
+            texts.MANAGER_LOGIN_OK.format(
+                name=escape(display_name(attempt.user)), user_id=attempt.user.id
+            ),
         )
     finally:
         # complete_login сохраняет вход, загружает контакты и отключает клиент Telethon —
@@ -240,6 +253,12 @@ async def show_qr(callback: CallbackQuery, state: FSMContext, manager: ManagerAc
         await state.clear()
         await callback.message.answer(texts.MANAGER_LOGIN_BUSY)
         return
+    except AlreadyConnectedError:
+        # Пока этот админ читал инструкцию, аккаунт подключил другой.
+        await state.clear()
+        name = await manager.connected_name() or ""
+        await callback.message.answer(texts.MANAGER_ALREADY_CONNECTED.format(name=escape(name)))
+        return
     await state.set_state(ManagerLogin.qr)
     # Задачу храним в попытке: её снимают отмена, повторный вход и остановка бота.
     attempt.task = asyncio.create_task(
@@ -268,8 +287,10 @@ async def outdated_button(callback: CallbackQuery) -> None:
     await callback.answer(texts.MANAGER_LOGIN_OUTDATED, show_alert=True)
 
 
-# Команды (/cancel, /stat…) паролем не считаются: их обрабатывают свои хендлеры.
-@router.message(ManagerLogin.password, F.text, ~F.text.startswith("/"))
+# Известные команды (/cancel, /stat, /start…) сюда не доходят: их раньше ловят свои хендлеры
+# (роутеры admin и start подключены раньше, /manager_login и /manager_logout объявлены выше).
+# Любой другой текст — пароль, даже если начинается с «/»: иначе он остался бы в чате.
+@router.message(ManagerLogin.password, F.text)
 async def got_password(message: Message, state: FSMContext, manager: ManagerAccount) -> None:
     # Пароль не должен оставаться в переписке — удаляем сразу, ещё до проверки.
     with suppress(TelegramBadRequest):
@@ -295,4 +316,7 @@ async def got_password(message: Message, state: FSMContext, manager: ManagerAcco
 
 @router.message(ManagerLogin.password)
 async def password_not_text(message: Message) -> None:
+    # Пароль могли прислать подписью к фото и т. п. — тоже не оставляем в чате.
+    with suppress(TelegramBadRequest):
+        await message.delete()
     await message.answer(texts.MANAGER_PASSWORD_NOT_TEXT)

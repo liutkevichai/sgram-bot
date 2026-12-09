@@ -92,6 +92,10 @@ class LoginBusyError(Exception):
     """Вход в аккаунт менеджера уже выполняет другой админ."""
 
 
+class AlreadyConnectedError(Exception):
+    """Аккаунт менеджера уже подключён (например, другим админом, пока этот читал инструкцию)."""
+
+
 class WaitResult(StrEnum):
     """Чем закончилось ожидание сканирования QR-кода."""
 
@@ -281,8 +285,8 @@ class ManagerAccount:
         client = TelegramClient(
             # Путь к файлу сессии (SQLite). Telethon хранит в нём ключ авторизации.
             str(self.session_path),
-            self._settings.manager_api_id,
-            self._settings.manager_api_hash,
+            self._settings.telegram_api_id,
+            self._settings.telegram_api_hash,
             # Как бот выглядит в «Настройки → Устройства» у менеджера.
             device_model=DEVICE_MODEL,
             system_version=SYSTEM_VERSION,
@@ -332,18 +336,49 @@ class ManagerAccount:
         """Начинает новую попытку входа. Возвращает её; QR-код ещё не запрошен.
 
         Если этот же админ уже начинал вход, старая попытка отменяется. Если вход выполняет
-        другой админ — LoginBusyError.
+        другой админ — LoginBusyError; если аккаунт уже подключён — AlreadyConnectedError.
         """
         if self.login is not None:
             if self.login.admin_id != admin_id:
                 raise LoginBusyError
             await self.abort_login()
         async with self._lock:
+            # Пока ждали замок, другой админ мог начать вход или уже подключить аккаунт.
+            # Проверяем под замком: иначе удалили бы файл сессии рабочего подключения.
+            if self.login is not None:
+                raise LoginBusyError
+            if await self._db.get_state(STATE_STATUS) == STATUS_CONNECTED:
+                raise AlreadyConnectedError
             # Вход всегда — с чистой сессии: старый файл после потери входа бесполезен
             # (Telegram его ключ больше не принимает).
             self._delete_session_file()
             self.login = LoginAttempt(self._client_factory(True), admin_id)
         return self.login
+
+    def is_expected_account(self, user: Any) -> bool:
+        """Тот ли аккаунт отсканировал QR-код. Без MANAGER_USER_ID подходит любой."""
+        expected = self._settings.manager_user_id
+        return expected is None or user.id == expected
+
+    async def reject_login(self, attempt: LoginAttempt) -> None:
+        """Отсканировал не тот аккаунт: выйти из него в Telegram и удалить сессию.
+
+        api_id/api_hash не привязаны к аккаунту, поэтому войти может любой, кто отсканирует
+        код. Чужой вход сразу завершается — бот не хранит доступ к постороннему аккаунту.
+        """
+        logger.warning(
+            "Аккаунт менеджера: отсканировал не тот аккаунт (%s, ожидался %s) — выходим",
+            attempt.user.id,
+            self._settings.manager_user_id,
+        )
+        try:
+            # auth.logOut: сеанс бота пропадает из «Устройств» у этого аккаунта.
+            await attempt.client.log_out()
+        except Exception:
+            logger.exception("Аккаунт менеджера: не удалось выйти из чужого аккаунта")
+        await self._finish_attempt(attempt)
+        async with self._lock:
+            self._delete_session_file()
 
     async def complete_login(self, attempt: LoginAttempt, now: datetime) -> int | None:
         """Вход выполнен (`attempt.user` заполнен): сохраняет состояние и загружает контакты.
@@ -494,7 +529,7 @@ class ManagerAccount:
         status = await self._db.get_state(STATE_STATUS)
         result = LogoutResult.NOT_CONNECTED if status is None else LogoutResult.LOCAL_ONLY
         async with self._lock:
-            # Без MANAGER_API_ID/HASH к Telegram не подключиться — только удаляем файл.
+            # Без TELEGRAM_API_ID/HASH к Telegram не подключиться — только удаляем файл.
             if self.session_path.exists() and self.configured:
                 client = self._client_factory(False)
                 try:

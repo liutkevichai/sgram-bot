@@ -50,20 +50,29 @@ def test_admin_ids_optional():
     assert load_settings({**VALID_ENV, "ADMIN_IDS": "  "}).admin_ids == frozenset()
 
 
-def test_manager_api_optional():
+def test_telegram_api_optional():
     s = load_settings(VALID_ENV)
-    assert (s.manager_api_id, s.manager_api_hash, s.manager_configured) == (None, None, False)
+    assert (s.telegram_api_id, s.telegram_api_hash, s.manager_configured) == (None, None, False)
+    assert s.manager_user_id is None
 
 
-def test_manager_api_loaded():
-    s = load_settings({**VALID_ENV, "MANAGER_API_ID": " 12345 ", "MANAGER_API_HASH": "abc"})
-    assert (s.manager_api_id, s.manager_api_hash, s.manager_configured) == (12345, "abc", True)
+def test_telegram_api_loaded():
+    s = load_settings(
+        {
+            **VALID_ENV,
+            "TELEGRAM_API_ID": " 12345 ",
+            "TELEGRAM_API_HASH": "abc",
+            "MANAGER_USER_ID": " 77 ",
+        }
+    )
+    assert (s.telegram_api_id, s.telegram_api_hash, s.manager_configured) == (12345, "abc", True)
+    assert s.manager_user_id == 77
     assert s.manager_session_path == Path("data/manager.session")
 
 
-def test_manager_api_only_one_given():
-    with pytest.raises(ConfigError, match="MANAGER_API_HASH"):
-        load_settings({**VALID_ENV, "MANAGER_API_ID": "12345"})
+def test_telegram_api_only_one_given():
+    with pytest.raises(ConfigError, match="TELEGRAM_API_HASH"):
+        load_settings({**VALID_ENV, "TELEGRAM_API_ID": "12345"})
 
 
 def test_admin_ids_parsed_with_spaces():
@@ -85,7 +94,13 @@ def test_env_example_lists_all_variables():
         for line in example.read_text(encoding="utf-8").splitlines()
         if "=" in line and not line.lstrip().startswith("#")
     }
-    assert keys == {*REQUIRED_VARS, "ADMIN_IDS", "MANAGER_API_ID", "MANAGER_API_HASH"}
+    assert keys == {
+        *REQUIRED_VARS,
+        "ADMIN_IDS",
+        "TELEGRAM_API_ID",
+        "TELEGRAM_API_HASH",
+        "MANAGER_USER_ID",
+    }
 
 
 @pytest.mark.parametrize("name", ["MANAGER_URL", "CHANNEL_URL"])

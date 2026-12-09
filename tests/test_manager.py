@@ -18,7 +18,7 @@ from telethon.errors import (
 )
 
 from bot import texts
-from bot.config import ConfigError, Settings, parse_manager_api
+from bot.config import ConfigError, Settings, parse_manager_user_id, parse_telegram_api
 from bot.db import Database, utc_now_iso
 from bot.handlers import manager as manager_handlers
 from bot.services.manager import (
@@ -26,6 +26,7 @@ from bot.services.manager import (
     STATE_STATUS,
     STATUS_CONNECTED,
     STATUS_LOST,
+    AlreadyConnectedError,
     LoginAttempt,
     LoginBusyError,
     LogoutResult,
@@ -133,7 +134,9 @@ class FakeClient:
         return self.log_out_result
 
 
-def make_settings(tmp_path: Path, configured: bool = True) -> Settings:
+def make_settings(
+    tmp_path: Path, configured: bool = True, manager_user_id: int | None = None
+) -> Settings:
     return Settings(
         bot_token="123:abc",
         manager_url="https://t.me/manager",
@@ -141,8 +144,9 @@ def make_settings(tmp_path: Path, configured: bool = True) -> Settings:
         pdf_dir=None,
         db_path=tmp_path / "bot.db",
         admin_ids=ADMINS,
-        manager_api_id=12345 if configured else None,
-        manager_api_hash="hash" if configured else None,
+        telegram_api_id=12345 if configured else None,
+        telegram_api_hash="hash" if configured else None,
+        manager_user_id=manager_user_id,
     )
 
 
@@ -189,15 +193,22 @@ def make_state() -> FSMContext:
 # --- Настройки ---
 
 
-def test_manager_api_optional():
-    assert parse_manager_api("", "") == (None, None)
-    assert parse_manager_api("12345", "abc") == (12345, "abc")
+def test_telegram_api_optional():
+    assert parse_telegram_api("", "") == (None, None)
+    assert parse_telegram_api("12345", "abc") == (12345, "abc")
 
 
 @pytest.mark.parametrize(("api_id", "api_hash"), [("123", ""), ("", "abc"), ("12a", "abc")])
-def test_manager_api_invalid(api_id, api_hash):
+def test_telegram_api_invalid(api_id, api_hash):
     with pytest.raises(ConfigError):
-        parse_manager_api(api_id, api_hash)
+        parse_telegram_api(api_id, api_hash)
+
+
+def test_manager_user_id():
+    assert parse_manager_user_id("") is None
+    assert parse_manager_user_id("77") == 77
+    with pytest.raises(ConfigError, match="MANAGER_USER_ID"):
+        parse_manager_user_id("@manager")
 
 
 def test_session_path_next_to_db(tmp_path):
@@ -295,6 +306,17 @@ async def test_login_busy_for_other_admin(tmp_path, db):
     # Другой админ не может отменить чужой вход, свой — может.
     assert not await account.abort_login(admin_id=2)
     assert await account.abort_login(admin_id=1)
+    assert account.login is None
+
+
+async def test_login_refused_when_already_connected(tmp_path, db):
+    """Другой админ уже подключил аккаунт: старая кнопка не должна удалить рабочую сессию."""
+    settings = make_settings(tmp_path)
+    await connect_account(db, settings)
+    account = make_account(settings, db, FakeClient(qr=FakeQR([])))
+    with pytest.raises(AlreadyConnectedError):
+        await account.begin_login(admin_id=1)
+    assert settings.manager_session_path.exists()
     assert account.login is None
 
 
@@ -460,9 +482,9 @@ async def test_status_text_variants(tmp_path, db):
 
 
 async def run_login(
-    tmp_path, db, client: FakeClient
+    tmp_path, db, client: FakeClient, manager_user_id: int | None = None
 ) -> tuple[MagicMock, FSMContext, ManagerAccount]:
-    account = make_account(make_settings(tmp_path), db, client)
+    account = make_account(make_settings(tmp_path, manager_user_id=manager_user_id), db, client)
     attempt = await account.begin_login(admin_id=1)
     bot, state = make_bot(), make_state()
     await state.set_state(manager_handlers.ManagerLogin.qr)
@@ -479,11 +501,33 @@ async def test_qr_login_refreshes_code_until_scanned(tmp_path, db):
     bot.edit_message_media.assert_awaited_once()  # QR-код истёк и обновлён в том же сообщении
     bot.delete_message.assert_awaited_once_with(1, 500)  # после сканирования удалён
     assert sent_texts(bot) == [
-        texts.MANAGER_LOGIN_OK.format(name="Менеджер (@mgr)"),
+        texts.MANAGER_LOGIN_OK.format(name="Менеджер (@mgr)", user_id=77),
         texts.MANAGER_CONTACTS_LOADED.format(count=1),
     ]
     assert await state.get_state() is None
     assert account.login is None
+
+
+async def test_qr_login_expected_account_accepted(tmp_path, db):
+    client = FakeClient(qr=FakeQR([user(77, first_name="Менеджер")]))
+    bot, _, account = await run_login(tmp_path, db, client, manager_user_id=77)
+    assert sent_texts(bot)[0] == texts.MANAGER_LOGIN_OK.format(name="Менеджер", user_id=77)
+    assert await account.connected_name() == "Менеджер"
+    assert not client.logged_out
+
+
+async def test_qr_login_wrong_account_rejected(tmp_path, db):
+    """Отсканировал не менеджер: бот выходит из чужого аккаунта и ничего не сохраняет."""
+    client = FakeClient(qr=FakeQR([user(55, first_name="Иван")]), dialogs=[user(10)])
+    bot, state, account = await run_login(tmp_path, db, client, manager_user_id=77)
+    assert sent_texts(bot) == [texts.MANAGER_WRONG_ACCOUNT.format(name="Иван")]
+    assert client.logged_out
+    assert not client.connected
+    assert not account.session_path.exists()
+    assert await db.get_state(STATE_STATUS) is None
+    assert await db.manager_contact_ids() == set()
+    assert account.login is None
+    assert await state.get_state() is None
 
 
 async def test_qr_login_times_out(tmp_path, db, monkeypatch):

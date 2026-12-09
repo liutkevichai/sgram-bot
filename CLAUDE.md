@@ -75,7 +75,7 @@ Telegram-бот магазина SexyGram. Покупатели приходят
 - При добавлении новой переменной сразу обновляй `.env.example`.
 
 Ожидаемые переменные (будут уточняться):
-`BOT_TOKEN`, `MANAGER_URL`, `CHANNEL_URL`, `PDF_DIR`, `DB_PATH`, `ADMIN_IDS`; с этапа 9 — необязательные `MANAGER_API_ID`, `MANAGER_API_HASH`.
+`BOT_TOKEN`, `MANAGER_URL`, `CHANNEL_URL`, `PDF_DIR`, `DB_PATH`, `ADMIN_IDS`; с этапа 9 — необязательные `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` (регистрация приложения Client API, не данные аккаунта менеджера) и `MANAGER_USER_ID` (какой аккаунт можно подключать).
 
 ## Тексты и кодировка
 

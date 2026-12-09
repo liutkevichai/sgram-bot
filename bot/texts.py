@@ -95,7 +95,7 @@ DAILY_STATUS_ON = "приходит в {time}"
 DAILY_STATUS_OFF = "выключена"
 # Подстановка {manager} в ADMIN_HELP
 MANAGER_STATUS_NOT_CONFIGURED = (
-    "не настроен (в .env не заданы MANAGER_API_ID и MANAGER_API_HASH, см. MANAGER_LOGIN.md)"
+    "не настроен (в .env не заданы TELEGRAM_API_ID и TELEGRAM_API_HASH, см. MANAGER_LOGIN.md)"
 )
 MANAGER_STATUS_CONNECTED = "подключён — {name}, контактов — {count}, список обновлён {updated}"
 MANAGER_STATUS_LOST = (
@@ -111,7 +111,7 @@ MANAGER_LIST_NEVER = "— (ещё не загружался)"
 # --- Аккаунт менеджера: /manager_login, /manager_logout ---
 MANAGER_NOT_CONFIGURED = (
     "⚠️ Подключение аккаунта менеджера не настроено: в файле .env на сервере "
-    "не заданы MANAGER_API_ID и MANAGER_API_HASH.\n\n"
+    "не заданы TELEGRAM_API_ID и TELEGRAM_API_HASH.\n\n"
     "Как их получить и куда вписать — в инструкции MANAGER_LOGIN.md."
 )
 MANAGER_ALREADY_CONNECTED = (
@@ -160,12 +160,20 @@ MANAGER_PASSWORD_TIMEOUT = (
     "⌛ Время вышло: пароль не ввели за 5 минут. Попробуйте снова: /manager_login"
 )
 MANAGER_PASSWORD_NOT_TEXT = "Отправьте пароль обычным текстовым сообщением или отмените: /cancel"
-MANAGER_LOGIN_OK = "✅ Аккаунт менеджера подключён: {name}.\nЗагружаю список контактов…"
+MANAGER_LOGIN_OK = (
+    "✅ Аккаунт менеджера подключён: {name} (Telegram id: <code>{user_id}</code>).\n"
+    "Загружаю список контактов…"
+)
 MANAGER_CONTACTS_LOADED = (
     "Контактов: {count}. Рассылки с исключением контактов менеджера им приходить не будут."
 )
 MANAGER_CONTACTS_FAILED = (
     "⚠️ Список контактов загрузить не удалось. Бот попробует снова при ежедневной проверке."
+)
+MANAGER_WRONG_ACCOUNT = (
+    "⛔ QR-код отсканировал не аккаунт менеджера, а «{name}». Бот сразу вышел из него.\n\n"
+    "Отсканируйте код с телефона менеджера: /manager_login\n"
+    "(Какой аккаунт считается аккаунтом менеджера, задаёт MANAGER_USER_ID в .env.)"
 )
 MANAGER_LOGIN_FAILED = "⚠️ Не удалось связаться с Telegram. Попробуйте позже: /manager_login"
 MANAGER_LOGIN_CANCELLED = "Подключение аккаунта менеджера отменено."

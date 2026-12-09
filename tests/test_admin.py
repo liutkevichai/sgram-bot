@@ -49,7 +49,7 @@ async def send_through_bot(message: Message, db: Database | None = None) -> Asyn
 
     Возвращает заглушку Message.answer: по ней видно, что бот ответил. В сеть ничего не уходит.
     """
-    # Аккаунт менеджера не настроен (нет MANAGER_API_ID/HASH) — Telethon в тестах не нужен.
+    # Аккаунт менеджера не настроен (нет TELEGRAM_API_ID/HASH) — Telethon в тестах не нужен.
     dp = Dispatcher(settings=SETTINGS, db=db, manager=ManagerAccount(SETTINGS, db))
     dp.include_routers(*get_routers())
     bot = Bot(token="123:abc")

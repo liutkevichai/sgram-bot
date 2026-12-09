@@ -22,15 +22,18 @@ class Settings:
     pdf_dir: Path
     db_path: Path
     admin_ids: frozenset[int]
-    # Доступ к Client API Telegram для входа в аккаунт менеджера (этап 9). Необязательные:
+    # Регистрация бота как приложения Telegram (Client API, my.telegram.org) — нужна для входа
+    # в аккаунт менеджера (этап 9). Это не данные аккаунта менеджера. Необязательные:
     # без них бот работает, но не может исключать контакты менеджера из рассылок.
-    manager_api_id: int | None = None
-    manager_api_hash: str | None = None
+    telegram_api_id: int | None = None
+    telegram_api_hash: str | None = None
+    # Telegram id аккаунта менеджера: если задан, бот подключает только этот аккаунт.
+    manager_user_id: int | None = None
 
     @property
     def manager_configured(self) -> bool:
-        """Заданы ли MANAGER_API_ID и MANAGER_API_HASH (можно подключать аккаунт менеджера)."""
-        return self.manager_api_id is not None and self.manager_api_hash is not None
+        """Заданы ли TELEGRAM_API_ID и TELEGRAM_API_HASH (можно подключать аккаунт менеджера)."""
+        return self.telegram_api_id is not None and self.telegram_api_hash is not None
 
     @property
     def manager_session_path(self) -> Path:
@@ -82,8 +85,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
                 f"{name} должна быть ссылкой (https://... или tg://...), сейчас: {values[name]!r}"
             )
 
-    api_id, api_hash = parse_manager_api(
-        env.get("MANAGER_API_ID", "").strip(), env.get("MANAGER_API_HASH", "").strip()
+    api_id, api_hash = parse_telegram_api(
+        env.get("TELEGRAM_API_ID", "").strip(), env.get("TELEGRAM_API_HASH", "").strip()
     )
     return Settings(
         bot_token=values["BOT_TOKEN"],
@@ -92,25 +95,38 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         pdf_dir=Path(values["PDF_DIR"]),
         db_path=Path(values["DB_PATH"]),
         admin_ids=parse_admin_ids(env.get("ADMIN_IDS", "")),
-        manager_api_id=api_id,
-        manager_api_hash=api_hash,
+        telegram_api_id=api_id,
+        telegram_api_hash=api_hash,
+        manager_user_id=parse_manager_user_id(env.get("MANAGER_USER_ID", "").strip()),
     )
 
 
-def parse_manager_api(raw_id: str, raw_hash: str) -> tuple[int | None, str | None]:
-    """MANAGER_API_ID и MANAGER_API_HASH: обе пустые — (None, None), обе заданы — значения.
+def parse_telegram_api(raw_id: str, raw_hash: str) -> tuple[int | None, str | None]:
+    """TELEGRAM_API_ID и TELEGRAM_API_HASH: обе пустые — (None, None), обе заданы — значения.
 
-    `api_id` (число) и `api_hash` (строка) выдаёт Telegram на my.telegram.org: по ним
-    Telegram узнаёт «приложение», через которое бот входит в аккаунт менеджера (Client API).
+    `api_id` (число) и `api_hash` (строка) выдаёт Telegram на my.telegram.org: это регистрация
+    бота как «приложения» Client API, через которое он входит в аккаунт менеджера. К самому
+    аккаунту менеджера они не привязаны: через приложение может войти любой аккаунт.
     Задана только одна из двух или api_id не число — ConfigError.
     """
     if not raw_id and not raw_hash:
         return None, None
     if not raw_id or not raw_hash:
         raise ConfigError(
-            "MANAGER_API_ID и MANAGER_API_HASH задаются вместе: заполните обе или оставьте "
+            "TELEGRAM_API_ID и TELEGRAM_API_HASH задаются вместе: заполните обе или оставьте "
             "обе пустыми (см. MANAGER_LOGIN.md)"
         )
     if not raw_id.isdecimal():
-        raise ConfigError(f"MANAGER_API_ID должна быть числом, сейчас: {raw_id!r}")
+        raise ConfigError(f"TELEGRAM_API_ID должна быть числом, сейчас: {raw_id!r}")
     return int(raw_id), raw_hash
+
+
+def parse_manager_user_id(raw: str) -> int | None:
+    """MANAGER_USER_ID: пусто — None (подключается любой аккаунт), иначе Telegram id менеджера."""
+    if not raw:
+        return None
+    if not raw.isdecimal():
+        raise ConfigError(
+            f"MANAGER_USER_ID должна быть числовым Telegram id менеджера, сейчас: {raw!r}"
+        )
+    return int(raw)

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import sys
 from contextlib import suppress
 from functools import partial
@@ -51,7 +52,7 @@ async def main() -> None:
     # Аккаунт менеджера (Telethon): подключается только на время входа и обновления списка.
     manager = ManagerAccount(settings, db)
     if not manager.configured:
-        logger.info("Аккаунт менеджера не настроен (нет MANAGER_API_ID и MANAGER_API_HASH)")
+        logger.info("Аккаунт менеджера не настроен (нет TELEGRAM_API_ID и TELEGRAM_API_HASH)")
     # Доступны в хендлерах как аргументы `db: Database`, `settings: Settings`, `catalog: Catalog`,
     # `manager: ManagerAccount`.
     dp = Dispatcher(db=db, settings=settings, catalog=catalog, manager=manager)
@@ -84,6 +85,10 @@ async def main() -> None:
 
 
 def run() -> None:
+    # Новые файлы бота (БД, файл сессии менеджера, служебные журналы SQLite) — с правами
+    # только для владельца (rw-------) с момента создания. Действует на Linux (сервер);
+    # на Windows права устроены иначе, и вызов ни на что не влияет.
+    os.umask(0o077)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
