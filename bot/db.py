@@ -1,6 +1,9 @@
 """Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов."""
 
+import asyncio
 import logging
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +48,12 @@ MIGRATIONS: tuple[str, ...] = (
         value TEXT NULL
     );
     """,
+    # 3: контакты менеджера (Telegram id) — исключаются из рассылок
+    """
+    CREATE TABLE manager_contacts (
+        user_id INTEGER PRIMARY KEY
+    );
+    """,
 )
 
 
@@ -87,10 +96,38 @@ class CachedPdf:
 
 
 class Database:
-    """Одно соединение с БД на всё время работы бота."""
+    """Одно соединение с БД на всё время работы бота.
+
+    Транзакция в SQLite принадлежит соединению, а соединение общее для всех задач
+    asyncio. Без очереди `commit()` одной задачи записал бы недоделанные изменения
+    другой, а чтение увидело бы их до `commit()`. Поэтому каждое обращение к БД
+    идёт под замком `_lock`: запись — через `_transaction()`, чтение — через
+    `_fetchone()` / `_fetchall()`. Замок не повторно входимый: метод, взявший его,
+    не должен вызывать другие публичные методы класса.
+    """
 
     def __init__(self, conn: aiosqlite.Connection) -> None:
         self._conn = conn
+        self._lock = asyncio.Lock()
+
+    @asynccontextmanager
+    async def _transaction(self) -> AsyncGenerator[aiosqlite.Connection]:
+        """Транзакция под замком: при выходе — `commit()`, при ошибке — `rollback()`."""
+        async with self._lock:
+            try:
+                yield self._conn
+            except BaseException:
+                await self._conn.rollback()
+                raise
+            await self._conn.commit()
+
+    async def _fetchone(self, sql: str, params: Iterable[object] = ()) -> tuple | None:
+        async with self._lock, self._conn.execute(sql, params) as cur:
+            return await cur.fetchone()
+
+    async def _fetchall(self, sql: str, params: Iterable[object] = ()) -> list[tuple]:
+        async with self._lock, self._conn.execute(sql, params) as cur:
+            return list(await cur.fetchall())
 
     @classmethod
     async def connect(cls, path: Path | str) -> Self:
@@ -110,8 +147,7 @@ class Database:
         await self._conn.close()
 
     async def schema_version(self) -> int:
-        async with self._conn.execute("PRAGMA user_version") as cur:
-            row = await cur.fetchone()
+        row = await self._fetchone("PRAGMA user_version")
         return row[0]
 
     async def _migrate(self) -> None:
@@ -124,9 +160,10 @@ class Database:
             )
         for version in range(current + 1, target + 1):
             # Миграция и смена версии — в одной транзакции: при ошибке БД остаётся как была.
-            await self._conn.executescript(
-                f"BEGIN;\n{MIGRATIONS[version - 1]}\nPRAGMA user_version = {version};\nCOMMIT;"
-            )
+            async with self._lock:
+                await self._conn.executescript(
+                    f"BEGIN;\n{MIGRATIONS[version - 1]}\nPRAGMA user_version = {version};\nCOMMIT;"
+                )
             logger.info("БД: применена миграция %d", version)
 
     # --- Пользователи ---
@@ -138,20 +175,19 @@ class Database:
 
         Возвращает True, если пользователь новый.
         """
-        cur = await self._conn.execute(
-            "INSERT OR IGNORE INTO users (user_id, username, first_seen) VALUES (?, ?, ?)",
-            (user_id, username, utc_now_iso(now)),
-        )
-        await self._conn.commit()
+        async with self._transaction() as conn:
+            cur = await conn.execute(
+                "INSERT OR IGNORE INTO users (user_id, username, first_seen) VALUES (?, ?, ?)",
+                (user_id, username, utc_now_iso(now)),
+            )
         return cur.rowcount == 1
 
     async def all_users(self) -> list[UserRow]:
         """Вся таблица users по порядку первого контакта (для выгрузки /csv)."""
-        async with self._conn.execute(
+        rows = await self._fetchall(
             "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at, "
             "broadcast_failed_at FROM users ORDER BY first_seen, user_id"
-        ) as cur:
-            rows = await cur.fetchall()
+        )
         return [UserRow(*row) for row in rows]
 
     # --- Статистика ---
@@ -181,19 +217,17 @@ class Database:
         if end is not None:
             sql += f" AND {column} < ?"
             params.append(utc_now_iso(end))
-        async with self._conn.execute(sql, params) as cur:
-            row = await cur.fetchone()
+        row = await self._fetchone(sql, params)
         return row[0]
 
     # --- Ежедневный отчёт админам ---
 
     async def get_daily_stat(self, admin_id: int) -> DailyStatSetting | None:
-        async with self._conn.execute(
+        row = await self._fetchone(
             "SELECT admin_id, daily_stat_time, daily_stat_last_date "
             "FROM admin_settings WHERE admin_id = ?",
             (admin_id,),
-        ) as cur:
-            row = await cur.fetchone()
+        )
         return DailyStatSetting(*row) if row else None
 
     async def set_daily_stat(
@@ -204,67 +238,96 @@ class Database:
         `sent_date` — считать отчёт за эту дату уже отправленным; None — дату последнего
         отчёта не трогать. Время и дата меняются вместе, одним запросом.
         """
-        await self._conn.execute(
-            "INSERT INTO admin_settings (admin_id, daily_stat_time, daily_stat_last_date) "
-            "VALUES (?, ?, ?) "
-            "ON CONFLICT (admin_id) DO UPDATE SET "
-            "daily_stat_time = excluded.daily_stat_time, "
-            "daily_stat_last_date = COALESCE(excluded.daily_stat_last_date, daily_stat_last_date)",
-            (admin_id, time, sent_date),
-        )
-        await self._conn.commit()
+        async with self._transaction() as conn:
+            await conn.execute(
+                "INSERT INTO admin_settings (admin_id, daily_stat_time, daily_stat_last_date) "
+                "VALUES (?, ?, ?) "
+                "ON CONFLICT (admin_id) DO UPDATE SET "
+                "daily_stat_time = excluded.daily_stat_time, "
+                "daily_stat_last_date = "
+                "COALESCE(excluded.daily_stat_last_date, daily_stat_last_date)",
+                (admin_id, time, sent_date),
+            )
 
     async def daily_stat_subscribers(self) -> list[DailyStatSetting]:
         """Все админы с включённым ежедневным отчётом (в том числе удалённые из ADMIN_IDS)."""
-        async with self._conn.execute(
+        rows = await self._fetchall(
             "SELECT admin_id, daily_stat_time, daily_stat_last_date FROM admin_settings "
             "WHERE daily_stat_time IS NOT NULL ORDER BY admin_id"
-        ) as cur:
-            rows = await cur.fetchall()
+        )
         return [DailyStatSetting(*row) for row in rows]
 
     async def mark_daily_stat_sent(self, admin_id: int, sent_date: str) -> None:
-        await self._conn.execute(
-            "UPDATE admin_settings SET daily_stat_last_date = ? WHERE admin_id = ?",
-            (sent_date, admin_id),
-        )
-        await self._conn.commit()
+        async with self._transaction() as conn:
+            await conn.execute(
+                "UPDATE admin_settings SET daily_stat_last_date = ? WHERE admin_id = ?",
+                (sent_date, admin_id),
+            )
 
     # --- Служебные значения «ключ → значение» (используются с этапа 9) ---
 
     async def get_state(self, key: str) -> str | None:
-        async with self._conn.execute("SELECT value FROM state WHERE key = ?", (key,)) as cur:
-            row = await cur.fetchone()
+        row = await self._fetchone("SELECT value FROM state WHERE key = ?", (key,))
         return row[0] if row else None
 
     async def set_state(self, key: str, value: str | None) -> None:
-        await self._conn.execute(
-            "INSERT INTO state (key, value) VALUES (?, ?) "
-            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
-        await self._conn.commit()
+        async with self._transaction() as conn:
+            await conn.execute(
+                "INSERT INTO state (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+    # --- Контакты менеджера (этап 9) ---
+
+    async def replace_manager_contacts(
+        self, user_ids: Iterable[int], updated_key: str, updated_at: str
+    ) -> None:
+        """Заменяет список контактов менеджера целиком и запоминает время обновления.
+
+        Кто пропал из диалогов менеджера, перестаёт исключаться. Удаление, вставка и
+        время обновления (`state[updated_key]`) — одна транзакция под замком: при сбое
+        остаётся прежний список, а другие задачи не видят таблицу пустой посреди замены.
+        """
+        async with self._transaction() as conn:
+            await conn.execute("DELETE FROM manager_contacts")
+            await conn.executemany(
+                "INSERT OR IGNORE INTO manager_contacts (user_id) VALUES (?)",
+                ((user_id,) for user_id in user_ids),
+            )
+            await conn.execute(
+                "INSERT INTO state (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (updated_key, updated_at),
+            )
+
+    async def count_manager_contacts(self) -> int:
+        row = await self._fetchone("SELECT COUNT(*) FROM manager_contacts")
+        return row[0]
+
+    async def manager_contact_ids(self) -> set[int]:
+        rows = await self._fetchall("SELECT user_id FROM manager_contacts")
+        return {row[0] for row in rows}
 
     # --- Кеш PDF (используется с этапа 4) ---
 
     async def get_pdf(self, file_name: str) -> CachedPdf | None:
-        async with self._conn.execute(
+        row = await self._fetchone(
             "SELECT file_id, file_size, file_mtime FROM pdf_files WHERE file_name = ?",
             (file_name,),
-        ) as cur:
-            row = await cur.fetchone()
+        )
         return CachedPdf(*row) if row else None
 
     async def save_pdf(
         self, file_name: str, file_id: str, file_size: int, file_mtime: float
     ) -> None:
         """Сохраняет или обновляет file_id файла вместе с его размером и датой изменения."""
-        await self._conn.execute(
-            "INSERT INTO pdf_files (file_name, file_id, file_size, file_mtime) "
-            "VALUES (?, ?, ?, ?) "
-            "ON CONFLICT (file_name) DO UPDATE SET "
-            "file_id = excluded.file_id, file_size = excluded.file_size, "
-            "file_mtime = excluded.file_mtime",
-            (file_name, file_id, file_size, file_mtime),
-        )
-        await self._conn.commit()
+        async with self._transaction() as conn:
+            await conn.execute(
+                "INSERT INTO pdf_files (file_name, file_id, file_size, file_mtime) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (file_name) DO UPDATE SET "
+                "file_id = excluded.file_id, file_size = excluded.file_size, "
+                "file_mtime = excluded.file_mtime",
+                (file_name, file_id, file_size, file_mtime),
+            )

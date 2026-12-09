@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -17,6 +18,7 @@ from bot import texts
 from bot.config import Settings
 from bot.db import Database
 from bot.handlers import admin, fallback, get_routers
+from bot.services.manager import ManagerAccount
 from bot.tg.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_commands
 from bot.tg.filters import IsAdmin
 
@@ -26,7 +28,8 @@ SETTINGS = Settings(
     manager_url="https://t.me/manager",
     channel_url="https://t.me/channel",
     pdf_dir=None,
-    db_path=None,
+    # Файла сессии менеджера по этому пути нет: аккаунт менеджера не подключён.
+    db_path=Path("no-such-dir/bot.db"),
     admin_ids=frozenset({ADMIN_ID}),
 )
 
@@ -46,7 +49,8 @@ async def send_through_bot(message: Message, db: Database | None = None) -> Asyn
 
     Возвращает заглушку Message.answer: по ней видно, что бот ответил. В сеть ничего не уходит.
     """
-    dp = Dispatcher(settings=SETTINGS, db=db)
+    # Аккаунт менеджера не настроен (нет MANAGER_API_ID/HASH) — Telethon в тестах не нужен.
+    dp = Dispatcher(settings=SETTINGS, db=db, manager=ManagerAccount(SETTINGS, db))
     dp.include_routers(*get_routers())
     bot = Bot(token="123:abc")
     try:
@@ -70,14 +74,17 @@ async def db(tmp_path):
 async def test_admin_command_shows_help(db):
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     answer.assert_awaited_once()
-    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(daily=texts.DAILY_STATUS_OFF)
+    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
+        daily=texts.DAILY_STATUS_OFF, manager=texts.MANAGER_STATUS_NOT_CONFIGURED
+    )
 
 
 async def test_admin_command_shows_daily_setting(db):
     await db.set_daily_stat(ADMIN_ID, "07:30")
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
-        daily=texts.DAILY_STATUS_ON.format(time="07:30")
+        daily=texts.DAILY_STATUS_ON.format(time="07:30"),
+        manager=texts.MANAGER_STATUS_NOT_CONFIGURED,
     )
 
 
@@ -179,7 +186,14 @@ def test_admin_router_before_fallback():
 
 def test_admin_commands_include_user_commands():
     assert ADMIN_COMMANDS[: len(USER_COMMANDS)] == USER_COMMANDS
-    assert {c.command for c in ADMIN_COMMANDS} >= {"admin", "stat", "csv"}
+    assert {c.command for c in ADMIN_COMMANDS} >= {
+        "admin",
+        "stat",
+        "csv",
+        "manager_login",
+        "manager_logout",
+        "cancel",
+    }
 
 
 async def test_setup_commands_sets_default_and_admin_scopes():
@@ -202,3 +216,24 @@ async def test_setup_commands_survives_chat_not_found(caplog):
     # Админ 1 не писал боту — предупреждение в лог, админ 2 всё равно получает меню.
     assert bot.set_my_commands.await_count == 3
     assert "chat not found" in caplog.text
+
+
+async def test_manager_login_not_configured(db):
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/manager_login"), db)
+    assert answer.await_args.args[0] == texts.MANAGER_NOT_CONFIGURED
+
+
+async def test_manager_logout_not_connected(db):
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/manager_logout"), db)
+    assert answer.await_args.args[0] == texts.MANAGER_LOGOUT_NOT_CONNECTED
+
+
+async def test_cancel_nothing(db):
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/cancel"), db)
+    assert answer.await_args.args[0] == texts.NOTHING_TO_CANCEL
+
+
+async def test_manager_commands_hidden_from_non_admin(db):
+    for command in ("/manager_login", "/manager_logout", "/cancel"):
+        answer = await send_through_bot(make_message(222, text=command), db)
+        assert answer.await_args.args[0] == texts.FALLBACK

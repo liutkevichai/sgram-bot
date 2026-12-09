@@ -6,12 +6,15 @@
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
+from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
 from bot.db import Database
+from bot.handlers.manager import cancel_login
 from bot.services.daily_stat import enable_daily_stat, parse_daily_args
 from bot.services.export import build_users_csv, csv_file_name
+from bot.services.manager import ManagerAccount, status_text
 from bot.services.stats import build_day_stat_text, build_stat_text
 from bot.tg.filters import IsAdmin
 from bot.timeutil import format_date, format_time, now_utc, parse_date, today_msk
@@ -22,14 +25,14 @@ router.callback_query.filter(IsAdmin())
 
 
 @router.message(Command("admin"))
-async def cmd_admin(message: Message, db: Database) -> None:
-    # Этап 9 добавит сюда состояние аккаунта менеджера.
+async def cmd_admin(message: Message, db: Database, manager: ManagerAccount) -> None:
     setting = await db.get_daily_stat(message.from_user.id)
     if setting and setting.time:
         daily = texts.DAILY_STATUS_ON.format(time=setting.time)
     else:
         daily = texts.DAILY_STATUS_OFF
-    await message.answer(texts.ADMIN_HELP.format(daily=daily))
+    manager_status = status_text(await manager.status())
+    await message.answer(texts.ADMIN_HELP.format(daily=daily, manager=manager_status))
 
 
 # Только /stat без параметров; /stat ДД.ММ.ГГГГ и /stat daily — отдельные хендлеры.
@@ -79,3 +82,12 @@ async def cmd_csv(message: Message, db: Database) -> None:
         BufferedInputFile(build_users_csv(users), filename=csv_file_name(today_msk())),
         caption=texts.CSV_CAPTION.format(count=len(users)),
     )
+
+
+# /cancel — выход из любого диалога настройки (сейчас — подключение аккаунта менеджера).
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext, manager: ManagerAccount) -> None:
+    if await cancel_login(message.bot, message.chat.id, state, manager, message.from_user.id):
+        await message.answer(texts.CANCELLED)
+    else:
+        await message.answer(texts.NOTHING_TO_CANCEL)

@@ -24,6 +24,9 @@ ADMIN_COMMANDS = [
     BotCommand(command="admin", description=texts.CMD_ADMIN),
     BotCommand(command="stat", description=texts.CMD_STAT),
     BotCommand(command="csv", description=texts.CMD_CSV),
+    BotCommand(command="manager_login", description=texts.CMD_MANAGER_LOGIN),
+    BotCommand(command="manager_logout", description=texts.CMD_MANAGER_LOGOUT),
+    BotCommand(command="cancel", description=texts.CMD_CANCEL),
 ]
 
 

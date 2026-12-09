@@ -16,6 +16,8 @@ Telegram-бот магазина SexyGram. Покупатели приходят
 - **aiogram 3.x** — асинхронная библиотека для Telegram Bot API
 - **aiosqlite** — асинхронная работа с SQLite
 - **python-dotenv** — загрузка настроек из `.env`
+- **Telethon** — вход в аккаунт менеджера (Client API) и чтение списка его диалогов
+- **segno** — картинка QR-кода для входа в аккаунт менеджера
 - **tzdata** — база часовых поясов для `zoneinfo` (на Windows в Python её нет)
 - Dev: **ruff** (линтер и форматтер), **pytest** (+ `pytest-asyncio`)
 
@@ -104,6 +106,7 @@ bot/
     export.py      #   выгрузка CSV
     daily_stat.py  #   ежедневный отчёт админам
     scheduler.py   #   фоновый планировщик
+    manager.py     #   аккаунт менеджера (Telethon): вход по QR, контакты, проверка, выход
 tests/
 files/             # PDF (в .gitignore)
 data/              # файл БД (в .gitignore)
@@ -114,6 +117,7 @@ Dockerfile
 docker-compose.yml
 .dockerignore
 DEPLOY.md          # инструкция по деплою и обновлению на VPS
+MANAGER_LOGIN.md   # подключение аккаунта менеджера (api_id/api_hash, вход по QR)
 ```
 
 ## Команды

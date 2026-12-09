@@ -34,6 +34,51 @@ class PdfCallback(CallbackData, prefix="pdf"):
     key: str
 
 
+class LoginAction(StrEnum):
+    """Кнопки диалога подключения аккаунта менеджера."""
+
+    SHOW_QR = "qr"
+    CANCEL = "cancel"
+
+
+class ManagerLoginCallback(CallbackData, prefix="mlogin"):
+    """Кнопка диалога /manager_login. В callback_data выглядит как `mlogin:qr`."""
+
+    action: LoginAction
+
+
+def manager_login_kb() -> InlineKeyboardMarkup:
+    """Под инструкцией /manager_login: «Показать QR-код» и «Отмена»."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_SHOW_QR,
+                    callback_data=ManagerLoginCallback(action=LoginAction.SHOW_QR).pack(),
+                ),
+                InlineKeyboardButton(
+                    text=texts.BTN_CANCEL,
+                    callback_data=ManagerLoginCallback(action=LoginAction.CANCEL).pack(),
+                ),
+            ]
+        ]
+    )
+
+
+def manager_cancel_kb() -> InlineKeyboardMarkup:
+    """Под QR-кодом: только «Отмена»."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=texts.BTN_CANCEL,
+                    callback_data=ManagerLoginCallback(action=LoginAction.CANCEL).pack(),
+                )
+            ]
+        ]
+    )
+
+
 def _section_button(text: str, section: Section) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=text, callback_data=MenuCallback(section=section).pack())
 

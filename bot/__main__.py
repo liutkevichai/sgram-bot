@@ -15,6 +15,7 @@ from bot.db import Database
 from bot.handlers import get_routers
 from bot.services.catalog import CatalogError, load_catalog
 from bot.services.daily_stat import send_daily_reports
+from bot.services.manager import ManagerAccount
 from bot.services.scheduler import Scheduler
 from bot.tg.commands import setup_commands
 from bot.tg.middlewares import SaveUserMiddleware
@@ -47,13 +48,21 @@ async def main() -> None:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    # Доступны в хендлерах как аргументы `db: Database`, `settings: Settings`, `catalog: Catalog`.
-    dp = Dispatcher(db=db, settings=settings, catalog=catalog)
+    # Аккаунт менеджера (Telethon): подключается только на время входа и обновления списка.
+    manager = ManagerAccount(settings, db)
+    if not manager.configured:
+        logger.info("Аккаунт менеджера не настроен (нет MANAGER_API_ID и MANAGER_API_HASH)")
+    # Доступны в хендлерах как аргументы `db: Database`, `settings: Settings`, `catalog: Catalog`,
+    # `manager: ManagerAccount`.
+    dp = Dispatcher(db=db, settings=settings, catalog=catalog, manager=manager)
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 
     scheduler = Scheduler(
-        [("ежедневный отчёт", partial(send_daily_reports, bot, db, settings))],
+        [
+            ("ежедневный отчёт", partial(send_daily_reports, bot, db, settings)),
+            ("проверка аккаунта менеджера", partial(manager.daily_check, bot)),
+        ],
     )
     scheduler_task: asyncio.Task | None = None
     try:
@@ -68,6 +77,8 @@ async def main() -> None:
             scheduler_task.cancel()
             with suppress(asyncio.CancelledError):
                 await scheduler_task
+        # Прервать незаконченный вход в аккаунт менеджера (отключить клиент Telethon).
+        await manager.close()
         await bot.session.close()
         await db.close()
 
@@ -77,6 +88,9 @@ def run() -> None:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # Telethon подробно пишет о каждом подключении к серверам Telegram — в логе нужны
+    # только его предупреждения и ошибки.
+    logging.getLogger("telethon").setLevel(logging.WARNING)
     try:
         asyncio.run(main())
     except KeyboardInterrupt:

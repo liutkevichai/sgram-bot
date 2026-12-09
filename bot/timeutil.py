@@ -78,3 +78,13 @@ def format_date(d: date) -> str:
 def format_dt_msk(dt: datetime) -> str:
     """Момент времени — `ДД.ММ.ГГГГ ЧЧ:ММ` по Москве."""
     return to_msk(dt).strftime("%d.%m.%Y %H:%M")
+
+
+def format_day_time_msk(dt: datetime) -> str:
+    """Коротко, без года, по Москве: `04.12 в 08:55`."""
+    return to_msk(dt).strftime("%d.%m в %H:%M")
+
+
+def format_day_msk(dt: datetime) -> str:
+    """Только день и месяц по Москве: `03.12`."""
+    return to_msk(dt).strftime("%d.%m")

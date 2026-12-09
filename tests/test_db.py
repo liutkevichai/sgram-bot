@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -157,3 +158,50 @@ async def test_pdf_cache_update(db):
     await db.save_pdf("guide.pdf", "FILE1", 1000, 1.0)
     await db.save_pdf("guide.pdf", "FILE2", 2000, 2.0)
     assert await db.get_pdf("guide.pdf") == CachedPdf("FILE2", 2000, 2.0)
+
+
+# --- Общее соединение и параллельные задачи ---
+
+
+def pause_inside_replace(db: Database, monkeypatch, other, *, fail: bool):
+    """Подменяет вставку в replace_manager_contacts: посреди транзакции (после DELETE)
+    запускает задачу `other` и даёт ей поработать, затем вставляет или падает.
+
+    Возвращает список, в который попадёт запущенная задача.
+    """
+    original = db._conn.executemany
+    started: list[asyncio.Task] = []
+
+    async def executemany(*args, **kwargs):
+        started.append(asyncio.create_task(other()))
+        await asyncio.sleep(0.05)  # без замка задача успела бы выполниться здесь
+        if fail:
+            raise RuntimeError("сбой вставки")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(db._conn, "executemany", executemany)
+    return started
+
+
+async def test_foreign_commit_does_not_break_replace(db, monkeypatch):
+    # Пользователь пишет боту (add_user делает commit) посреди замены списка контактов,
+    # а потом вставка падает: прежний список должен остаться, пользователь — сохраниться.
+    await db.replace_manager_contacts([1, 2], "k", "old")
+    started = pause_inside_replace(db, monkeypatch, lambda: db.add_user(99, "bob"), fail=True)
+
+    with pytest.raises(RuntimeError, match="сбой вставки"):
+        await db.replace_manager_contacts([3], "k", "new")
+    assert await started[0] is True
+
+    assert await db.manager_contact_ids() == {1, 2}
+    assert await db.get_state("k") == "old"
+    assert [row[0] for row in await fetch_users(db)] == [99]
+
+
+async def test_read_waits_for_replace(db, monkeypatch):
+    # Рассылка читает список контактов посреди замены: она не должна увидеть пустую таблицу.
+    await db.replace_manager_contacts([1, 2], "k", "old")
+    started = pause_inside_replace(db, monkeypatch, db.manager_contact_ids, fail=False)
+
+    await db.replace_manager_contacts([3, 4], "k", "new")
+    assert await started[0] == {3, 4}

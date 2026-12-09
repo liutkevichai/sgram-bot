@@ -50,6 +50,22 @@ def test_admin_ids_optional():
     assert load_settings({**VALID_ENV, "ADMIN_IDS": "  "}).admin_ids == frozenset()
 
 
+def test_manager_api_optional():
+    s = load_settings(VALID_ENV)
+    assert (s.manager_api_id, s.manager_api_hash, s.manager_configured) == (None, None, False)
+
+
+def test_manager_api_loaded():
+    s = load_settings({**VALID_ENV, "MANAGER_API_ID": " 12345 ", "MANAGER_API_HASH": "abc"})
+    assert (s.manager_api_id, s.manager_api_hash, s.manager_configured) == (12345, "abc", True)
+    assert s.manager_session_path == Path("data/manager.session")
+
+
+def test_manager_api_only_one_given():
+    with pytest.raises(ConfigError, match="MANAGER_API_HASH"):
+        load_settings({**VALID_ENV, "MANAGER_API_ID": "12345"})
+
+
 def test_admin_ids_parsed_with_spaces():
     s = load_settings({**VALID_ENV, "ADMIN_IDS": "123456789 , 987654321,"})
     assert s.admin_ids == {123456789, 987654321}
@@ -69,7 +85,7 @@ def test_env_example_lists_all_variables():
         for line in example.read_text(encoding="utf-8").splitlines()
         if "=" in line and not line.lstrip().startswith("#")
     }
-    assert keys == {*REQUIRED_VARS, "ADMIN_IDS"}
+    assert keys == {*REQUIRED_VARS, "ADMIN_IDS", "MANAGER_API_ID", "MANAGER_API_HASH"}
 
 
 @pytest.mark.parametrize("name", ["MANAGER_URL", "CHANNEL_URL"])
