@@ -9,9 +9,10 @@ from aiogram.types import Chat, Message
 
 from bot import texts
 from bot.config import Settings
-from bot.handlers.menu import render_section, show
+from bot.db import Database
+from bot.handlers.menu import on_menu, render_section, show
 from bot.services.catalog import Catalog, PdfItem
-from bot.tg.keyboards import PdfCallback, Section, back_kb
+from bot.tg.keyboards import MenuCallback, PdfCallback, Section, back_kb
 
 SETTINGS = Settings(
     bot_token="123:abc",
@@ -66,6 +67,49 @@ def test_empty_pdf_section_says_so():
     text, markup = render_section(Section.INSTRUCTIONS, SETTINGS, CATALOG)
     assert text == texts.INSTRUCTIONS + texts.SECTION_EMPTY
     assert len(markup.inline_keyboard) == 1  # только «Назад»
+
+
+@pytest.fixture
+async def db(tmp_path):
+    database = await Database.connect(tmp_path / "bot.db")
+    await database.add_user(42, "alice")  # строку создаёт SaveUserMiddleware до хендлера
+    yield database
+    await database.close()
+
+
+async def review_gift_at(db: Database) -> str | None:
+    return (await db.all_users())[0].review_gift_at
+
+
+async def open_section(db: Database, section: Section) -> None:
+    callback = make_callback(make_message("меню"))
+    callback.answer = AsyncMock()
+    with patch.object(Message, "edit_text", AsyncMock()) as edit:
+        await on_menu(callback, MenuCallback(section=section), SETTINGS, CATALOG, db)
+    callback.answer.assert_awaited_once()
+    edit.assert_awaited_once()
+
+
+async def test_opening_review_gift_marks_user(db):
+    await open_section(db, Section.REVIEW_GIFT)
+    first = await review_gift_at(db)
+    assert first is not None
+
+    # Повторное открытие время не меняет.
+    await db._conn.execute("UPDATE users SET review_gift_at = '2026-01-01T00:00:00+00:00'")
+    await open_section(db, Section.REVIEW_GIFT)
+    assert await review_gift_at(db) == "2026-01-01T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("section", [s for s in Section if s is not Section.REVIEW_GIFT])
+async def test_other_sections_do_not_mark(db, section):
+    await open_section(db, section)
+    assert await review_gift_at(db) is None
+
+
+async def test_review_gift_shown_even_if_db_fails(db):
+    await db.close()  # любая операция с закрытой БД падает
+    await open_section(db, Section.REVIEW_GIFT)  # раздел всё равно показан
 
 
 async def test_show_edits_text_message():

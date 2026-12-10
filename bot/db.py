@@ -32,18 +32,17 @@ MIGRATIONS: tuple[str, ...] = (
         file_mtime REAL NOT NULL
     );
     """,
-    # 2: настройки админов (ежедневный отчёт) и служебные значения «ключ → значение»
+    # 2: настройки админов (ежедневный отчёт)
     """
     CREATE TABLE admin_settings (
         admin_id             INTEGER PRIMARY KEY,
         daily_stat_time      TEXT NULL,
         daily_stat_last_date TEXT NULL
     );
-
-    CREATE TABLE state (
-        key   TEXT PRIMARY KEY,
-        value TEXT NULL
-    );
+    """,
+    # 3: время первого открытия раздела «подарок за отзыв» (рассылки могут пропускать)
+    """
+    ALTER TABLE users ADD COLUMN review_gift_at TEXT NULL;
     """,
 )
 
@@ -64,6 +63,7 @@ class UserRow:
     broadcast_sent: int
     broadcast_at: str | None
     broadcast_failed_at: str | None
+    review_gift_at: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,10 +149,22 @@ class Database:
         """Вся таблица users по порядку первого контакта (для выгрузки /csv)."""
         async with self._conn.execute(
             "SELECT user_id, username, first_seen, broadcast_sent, broadcast_at, "
-            "broadcast_failed_at FROM users ORDER BY first_seen, user_id"
+            "broadcast_failed_at, review_gift_at FROM users ORDER BY first_seen, user_id"
         ) as cur:
             rows = await cur.fetchall()
         return [UserRow(*row) for row in rows]
+
+    async def mark_review_gift(self, user_id: int, now: datetime | None = None) -> bool:
+        """Запоминает первое открытие раздела «подарок за отзыв». Повторные не меняют время.
+
+        Возвращает True, если отметка поставлена сейчас (открыл впервые).
+        """
+        cur = await self._conn.execute(
+            "UPDATE users SET review_gift_at = ? WHERE user_id = ? AND review_gift_at IS NULL",
+            (utc_now_iso(now), user_id),
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
 
     # --- Статистика ---
     # Границы — полуоткрытый диапазон UTC [start, end); None — без ограничения с этой стороны.
@@ -227,21 +239,6 @@ class Database:
         await self._conn.execute(
             "UPDATE admin_settings SET daily_stat_last_date = ? WHERE admin_id = ?",
             (sent_date, admin_id),
-        )
-        await self._conn.commit()
-
-    # --- Служебные значения «ключ → значение» (используются с этапа 9) ---
-
-    async def get_state(self, key: str) -> str | None:
-        async with self._conn.execute("SELECT value FROM state WHERE key = ?", (key,)) as cur:
-            row = await cur.fetchone()
-        return row[0] if row else None
-
-    async def set_state(self, key: str, value: str | None) -> None:
-        await self._conn.execute(
-            "INSERT INTO state (key, value) VALUES (?, ?) "
-            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            (key, value),
         )
         await self._conn.commit()
 

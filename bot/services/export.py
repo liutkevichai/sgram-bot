@@ -34,6 +34,7 @@ def build_users_csv(users: list[UserRow]) -> bytes:
                 texts.CSV_YES if u.broadcast_sent else texts.CSV_NO,
                 _msk(u.broadcast_at),
                 _msk(u.broadcast_failed_at),
+                _msk(u.review_gift_at),
             )
         )
     # utf-8-sig — UTF-8 с BOM в начале.

@@ -140,11 +140,46 @@ async def test_daily_stat_survives_reopen(tmp_path):
         await database.close()
 
 
-async def test_state_roundtrip(db):
-    assert await db.get_state("key") is None
-    await db.set_state("key", "один")
-    await db.set_state("key", "два")
-    assert await db.get_state("key") == "два"
+async def fetch_review_gift(db: Database, user_id: int) -> str | None:
+    async with db._conn.execute(
+        "SELECT review_gift_at FROM users WHERE user_id = ?", (user_id,)
+    ) as cur:
+        return (await cur.fetchone())[0]
+
+
+async def test_migration_3_adds_review_gift_to_existing_db(tmp_path, monkeypatch):
+    # БД в состоянии до этапа 9 (версия 2) с пользователем и настройками.
+    path = tmp_path / "bot.db"
+    monkeypatch.setattr("bot.db.MIGRATIONS", MIGRATIONS[:2])
+    database = await Database.connect(path)
+    await database.add_user(1, "alice", datetime(2026, 12, 1, tzinfo=UTC))
+    await database.set_daily_stat(1, "09:00")
+    await database.close()
+
+    monkeypatch.setattr("bot.db.MIGRATIONS", MIGRATIONS)
+    database = await Database.connect(path)
+    try:
+        assert await database.schema_version() == len(MIGRATIONS)
+        assert await fetch_users(database) == [
+            (1, "alice", "2026-12-01T00:00:00+00:00", 0, None, None)
+        ]
+        assert await fetch_review_gift(database, 1) is None
+        assert (await database.get_daily_stat(1)).time == "09:00"
+    finally:
+        await database.close()
+
+
+async def test_mark_review_gift_keeps_first_time(db):
+    await db.add_user(42, "alice")
+    first = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    assert await db.mark_review_gift(42, first) is True
+    assert await db.mark_review_gift(42, first + timedelta(days=1)) is False
+    assert await fetch_review_gift(db, 42) == "2026-12-10T09:00:00+00:00"
+
+
+async def test_mark_review_gift_unknown_user_does_nothing(db):
+    assert await db.mark_review_gift(999) is False
+    assert await fetch_users(db) == []
 
 
 async def test_pdf_cache_roundtrip(db):

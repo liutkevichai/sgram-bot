@@ -1,13 +1,18 @@
 """Навигация по разделам меню (callback-кнопки)."""
 
+import logging
+
 from aiogram import Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from bot import texts
 from bot.config import Settings
+from bot.db import Database
 from bot.services.catalog import Catalog, PdfItem
 from bot.tg.keyboards import MenuCallback, Section, main_menu_kb, pdf_list_kb, review_gift_kb
+
+logger = logging.getLogger(__name__)
 
 router = Router(name="menu")
 
@@ -48,11 +53,28 @@ async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup)
     await callback.bot.send_message(callback.from_user.id, text, reply_markup=markup)
 
 
+async def mark_review_gift(db: Database, user_id: int) -> None:
+    """Отмечает первое открытие раздела «подарок за отзыв» — по отметке рассылки могут
+    пропускать пользователя. Сбой записи в БД не мешает показать раздел.
+    """
+    try:
+        if await db.mark_review_gift(user_id):
+            logger.info("Пользователь %d впервые открыл раздел подарка за отзыв", user_id)
+    except Exception:
+        logger.exception("Не удалось отметить открытие раздела подарка: %d", user_id)
+
+
 @router.callback_query(MenuCallback.filter())
 async def on_menu(
-    callback: CallbackQuery, callback_data: MenuCallback, settings: Settings, catalog: Catalog
+    callback: CallbackQuery,
+    callback_data: MenuCallback,
+    settings: Settings,
+    catalog: Catalog,
+    db: Database,
 ) -> None:
     # Сразу убираем «часики» на кнопке, даже если дальше что-то пойдёт не так.
     await callback.answer()
+    if callback_data.section is Section.REVIEW_GIFT:
+        await mark_review_gift(db, callback.from_user.id)
     text, markup = render_section(callback_data.section, settings, catalog)
     await show(callback, text, markup)
