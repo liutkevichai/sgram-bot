@@ -6,6 +6,7 @@
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
+from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
@@ -23,13 +24,29 @@ router.callback_query.filter(IsAdmin())
 
 @router.message(Command("admin"))
 async def cmd_admin(message: Message, db: Database) -> None:
-    # Этап 9 добавит сюда состояние аккаунта менеджера.
     setting = await db.get_daily_stat(message.from_user.id)
     if setting and setting.time:
         daily = texts.DAILY_STATUS_ON.format(time=setting.time)
     else:
         daily = texts.DAILY_STATUS_OFF
-    await message.answer(texts.ADMIN_HELP.format(daily=daily))
+    broadcast = await db.get_broadcast()
+    if broadcast is None:
+        broad = texts.BROAD_STATUS_LINE_NONE
+    elif broadcast.enabled:
+        broad = texts.BROAD_STATUS_LINE_ON.format(time=broadcast.send_time, days=broadcast.days)
+    else:
+        broad = texts.BROAD_STATUS_LINE_OFF
+    await message.answer(texts.ADMIN_HELP.format(daily=daily, broad=broad))
+
+
+# Прерывает любой диалог настройки (рассылки). Работает в любом состоянии диалога.
+@router.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext) -> None:
+    if await state.get_state() is None:
+        await message.answer(texts.NOTHING_TO_CANCEL)
+        return
+    await state.clear()
+    await message.answer(texts.CANCELLED)
 
 
 # Только /stat без параметров; /stat ДД.ММ.ГГГГ и /stat daily — отдельные хендлеры.

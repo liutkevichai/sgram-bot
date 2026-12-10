@@ -70,15 +70,36 @@ async def db(tmp_path):
 async def test_admin_command_shows_help(db):
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     answer.assert_awaited_once()
-    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(daily=texts.DAILY_STATUS_OFF)
+    assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
+        daily=texts.DAILY_STATUS_OFF, broad=texts.BROAD_STATUS_LINE_NONE
+    )
 
 
 async def test_admin_command_shows_daily_setting(db):
     await db.set_daily_stat(ADMIN_ID, "07:30")
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
-        daily=texts.DAILY_STATUS_ON.format(time="07:30")
+        daily=texts.DAILY_STATUS_ON.format(time="07:30"), broad=texts.BROAD_STATUS_LINE_NONE
     )
+
+
+async def test_admin_command_shows_broadcast_status(db):
+    await db.save_broadcast(
+        send_time="12:00",
+        days=10,
+        exclude_review_gift=True,
+        text_html="Привет",
+        media_type=None,
+        media_file_id=None,
+        updated_by=ADMIN_ID,
+    )
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
+    on = texts.BROAD_STATUS_LINE_ON.format(time="12:00", days=10)
+    assert answer.await_args.args[0].endswith(on)
+
+    await db.set_broadcast_enabled(False)
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
+    assert answer.await_args.args[0].endswith(texts.BROAD_STATUS_LINE_OFF)
 
 
 async def test_stat_command(tmp_path):

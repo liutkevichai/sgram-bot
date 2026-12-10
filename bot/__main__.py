@@ -13,9 +13,11 @@ from aiogram.enums import ParseMode
 from bot.config import ConfigError, load_settings
 from bot.db import Database
 from bot.handlers import get_routers
+from bot.services.broadcast import RegularBroadcast
 from bot.services.catalog import CatalogError, load_catalog
 from bot.services.daily_stat import send_daily_reports
 from bot.services.scheduler import Scheduler
+from bot.services.sender import Sender
 from bot.tg.commands import setup_commands
 from bot.tg.middlewares import SaveUserMiddleware
 
@@ -52,8 +54,13 @@ async def main() -> None:
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 
+    sender = Sender(bot, settings.manager_url)
+    regular_broadcast = RegularBroadcast(bot, db, sender, settings.admin_ids)
     scheduler = Scheduler(
-        [("ежедневный отчёт", partial(send_daily_reports, bot, db, settings))],
+        [
+            ("ежедневный отчёт", partial(send_daily_reports, bot, db, settings)),
+            ("регулярная рассылка", regular_broadcast.job),
+        ],
     )
     scheduler_task: asyncio.Task | None = None
     try:
@@ -63,11 +70,12 @@ async def main() -> None:
         logger.info("Бот @%s запущен (long polling)", me.username)
         await dp.start_polling(bot)
     finally:
-        # Сначала останавливаем планировщик: ему нужны соединение с Telegram и БД.
+        # Сначала останавливаем планировщик и рассылку: им нужны соединение с Telegram и БД.
         if scheduler_task is not None:
             scheduler_task.cancel()
             with suppress(asyncio.CancelledError):
                 await scheduler_task
+        await regular_broadcast.stop()
         await bot.session.close()
         await db.close()
 

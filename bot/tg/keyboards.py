@@ -34,6 +34,21 @@ class PdfCallback(CallbackData, prefix="pdf"):
     key: str
 
 
+class BroadAction(StrEnum):
+    """Кнопки диалога настройки рассылки."""
+
+    YES = "yes"
+    NO = "no"
+    SAVE = "save"
+    CANCEL = "cancel"
+
+
+class BroadCallback(CallbackData, prefix="broad"):
+    """Кнопка диалога настройки рассылки. В callback_data выглядит как `broad:save`."""
+
+    action: BroadAction
+
+
 def _section_button(text: str, section: Section) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=text, callback_data=MenuCallback(section=section).pack())
 
@@ -80,5 +95,46 @@ def review_gift_kb(manager_url: str) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text=texts.BTN_WRITE_MANAGER, url=manager_url)],
             [back_button()],
+        ]
+    )
+
+
+def broadcast_kb(manager_url: str) -> InlineKeyboardMarkup:
+    """Кнопка под каждым сообщением рассылки."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=texts.BTN_BROADCAST_MANAGER, url=manager_url)]]
+    )
+
+
+def _broad_button(text: str, action: BroadAction) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=BroadCallback(action=action).pack())
+
+
+def broad_cancel_kb() -> InlineKeyboardMarkup:
+    """Вопрос диалога рассылки с вводом текстом — только «Отмена»."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[_broad_button(texts.BTN_CANCEL, BroadAction.CANCEL)]]
+    )
+
+
+def broad_yes_no_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                _broad_button(texts.BTN_YES, BroadAction.YES),
+                _broad_button(texts.BTN_NO, BroadAction.NO),
+            ],
+            [_broad_button(texts.BTN_CANCEL, BroadAction.CANCEL)],
+        ]
+    )
+
+
+def broad_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                _broad_button(texts.BTN_SAVE, BroadAction.SAVE),
+                _broad_button(texts.BTN_CANCEL, BroadAction.CANCEL),
+            ]
         ]
     )

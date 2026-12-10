@@ -36,6 +36,18 @@ async def test_skips_events_without_user_and_bots(db):
     assert await count_users(db) == 0
 
 
+async def test_returning_user_unblocks_broadcasts(db):
+    mw = SaveUserMiddleware(db)
+    user = User(id=42, is_bot=False, first_name="A")
+    await db.add_user(42, None)
+    await db.mark_broadcast_failed(42)  # рассылка не дошла: бот был заблокирован
+
+    await mw(handler, object(), {"event_from_user": user})  # снова написал боту
+
+    [row] = await db.all_users()
+    assert row.broadcast_failed_at is None
+
+
 async def test_db_error_does_not_block_handler(db):
     await db.close()  # любая операция с закрытой БД падает
     mw = SaveUserMiddleware(db)

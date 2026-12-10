@@ -2,7 +2,14 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from bot.db import MIGRATIONS, CachedPdf, DailyStatSetting, Database, utc_now_iso
+from bot.db import (
+    MIGRATIONS,
+    BroadcastSettings,
+    CachedPdf,
+    DailyStatSetting,
+    Database,
+    utc_now_iso,
+)
 
 
 @pytest.fixture
@@ -180,6 +187,107 @@ async def test_mark_review_gift_keeps_first_time(db):
 async def test_mark_review_gift_unknown_user_does_nothing(db):
     assert await db.mark_review_gift(999) is False
     assert await fetch_users(db) == []
+
+
+async def test_migration_4_on_existing_db(tmp_path, monkeypatch):
+    # БД в состоянии после этапа 9 (версия 3) с пользователем.
+    path = tmp_path / "bot.db"
+    monkeypatch.setattr("bot.db.MIGRATIONS", MIGRATIONS[:3])
+    database = await Database.connect(path)
+    await database.add_user(1, "alice", datetime(2026, 12, 1, tzinfo=UTC))
+    await database.mark_review_gift(1, datetime(2026, 12, 2, tzinfo=UTC))
+    await database.close()
+
+    monkeypatch.setattr("bot.db.MIGRATIONS", MIGRATIONS)
+    database = await Database.connect(path)
+    try:
+        assert await database.schema_version() == len(MIGRATIONS)
+        assert await database.get_broadcast() is None
+        assert len(await database.all_users()) == 1
+        assert await fetch_review_gift(database, 1) == "2026-12-02T00:00:00+00:00"
+    finally:
+        await database.close()
+
+
+BROADCAST = dict(
+    send_time="12:00",
+    days=10,
+    exclude_review_gift=True,
+    text_html="<b>Привет</b> 🔥",
+    media_type="photo",
+    media_file_id="FILE",
+    updated_by=111,
+)
+
+
+async def test_broadcast_settings_roundtrip(db):
+    now = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    await db.save_broadcast(**BROADCAST, now=now)
+    assert await db.get_broadcast() == BroadcastSettings(
+        enabled=True,
+        send_time="12:00",
+        days=10,
+        exclude_review_gift=True,
+        text_html="<b>Привет</b> 🔥",
+        media_type="photo",
+        media_file_id="FILE",
+        updated_at="2026-12-10T09:00:00+00:00",
+        updated_by=111,
+        last_run_date=None,
+    )
+
+
+async def test_broadcast_on_off_keeps_settings(db):
+    assert await db.set_broadcast_enabled(True) is False  # ещё не настроена
+    await db.save_broadcast(**BROADCAST)
+    assert await db.set_broadcast_enabled(False) is True
+    setting = await db.get_broadcast()
+    assert not setting.enabled
+    assert setting.text_html == BROADCAST["text_html"]
+    await db.set_broadcast_enabled(True, "2026-12-10")
+    assert (await db.get_broadcast()).last_run_date == "2026-12-10"
+
+
+async def test_save_broadcast_keeps_last_run_date_unless_given(db):
+    await db.save_broadcast(**BROADCAST)
+    await db.mark_broadcast_run("2026-12-09")
+    await db.set_broadcast_enabled(False)
+    await db.save_broadcast(**{**BROADCAST, "text_html": "новый"})
+    setting = await db.get_broadcast()
+    assert (setting.enabled, setting.text_html, setting.last_run_date) == (
+        True,
+        "новый",
+        "2026-12-09",
+    )
+    await db.save_broadcast(**BROADCAST, run_date="2026-12-10")
+    assert (await db.get_broadcast()).last_run_date == "2026-12-10"
+
+
+async def test_broadcast_settings_survive_reopen(tmp_path):
+    path = tmp_path / "bot.db"
+    database = await Database.connect(path)
+    await database.save_broadcast(**BROADCAST)
+    await database.close()
+    database = await Database.connect(path)
+    try:
+        assert (await database.get_broadcast()).send_time == "12:00"
+    finally:
+        await database.close()
+
+
+async def test_broadcast_marks(db):
+    await db.add_user(1, "a")
+    await db.add_user(2, "b")
+    now = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    await db.mark_broadcast_delivered(1, now)
+    await db.mark_broadcast_failed(2, now)
+    rows = await fetch_users(db)
+    assert rows[0][3:] == (1, "2026-12-10T09:00:00+00:00", None)
+    assert rows[1][3:] == (0, None, "2026-12-10T09:00:00+00:00")
+
+    assert await db.clear_broadcast_failed(2) is True
+    assert await db.clear_broadcast_failed(2) is False
+    assert (await fetch_users(db))[1][5] is None
 
 
 async def test_pdf_cache_roundtrip(db):

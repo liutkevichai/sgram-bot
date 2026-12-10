@@ -105,6 +105,8 @@ bot/
     export.py      #   выгрузка CSV
     daily_stat.py  #   ежедневный отчёт админам
     scheduler.py   #   фоновый планировщик
+    sender.py      #   сообщение рассылки и общий отправитель
+    broadcast.py   #   регулярная рассылка: получатели, запуск по расписанию
 tests/
 files/             # PDF (в .gitignore)
 data/              # файл БД (в .gitignore)

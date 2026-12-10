@@ -1,4 +1,5 @@
-"""Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов."""
+"""Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов
+и регулярной рассылки."""
 
 import logging
 from dataclasses import dataclass
@@ -44,6 +45,22 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE users ADD COLUMN review_gift_at TEXT NULL;
     """,
+    # 4: настройки регулярной рассылки — одна строка (id = 1)
+    """
+    CREATE TABLE broadcast_settings (
+        id                  INTEGER PRIMARY KEY CHECK (id = 1),
+        enabled             INTEGER NOT NULL DEFAULT 0,
+        send_time           TEXT NOT NULL,
+        days                INTEGER NOT NULL,
+        exclude_review_gift INTEGER NOT NULL,
+        text_html           TEXT NOT NULL DEFAULT '',
+        media_type          TEXT NULL,
+        media_file_id       TEXT NULL,
+        updated_at          TEXT NOT NULL,
+        updated_by          INTEGER NOT NULL,
+        last_run_date       TEXT NULL
+    );
+    """,
 )
 
 
@@ -77,6 +94,26 @@ class DailyStatSetting:
     admin_id: int
     time: str | None
     last_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class BroadcastSettings:
+    """Настройки регулярной рассылки (строка таблицы broadcast_settings).
+
+    `send_time` — `ЧЧ:ММ` по Москве; `media_type` — None (только текст), `photo` или
+    `document`; `last_run_date` — московская дата последнего запуска (`2026-12-08`).
+    """
+
+    enabled: bool
+    send_time: str
+    days: int
+    exclude_review_gift: bool
+    text_html: str
+    media_type: str | None
+    media_file_id: str | None
+    updated_at: str
+    updated_by: int
+    last_run_date: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +202,151 @@ class Database:
         )
         await self._conn.commit()
         return cur.rowcount == 1
+
+    async def clear_broadcast_failed(self, user_id: int) -> bool:
+        """Снимает отметку «рассылка не дошла» — пользователь снова пишет боту.
+
+        Возвращает True, если отметка была.
+        """
+        cur = await self._conn.execute(
+            "UPDATE users SET broadcast_failed_at = NULL "
+            "WHERE user_id = ? AND broadcast_failed_at IS NOT NULL",
+            (user_id,),
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
+
+    # --- Рассылки: получатели и отметки ---
+
+    async def regular_recipients(
+        self, first_seen_before: datetime, exclude_review_gift: bool, after_id: int, limit: int
+    ) -> list[int]:
+        """Получатели регулярной рассылки с `user_id > after_id`, по возрастанию id.
+
+        Регулярную рассылку ещё не получали, не заблокировали бота, впервые пришли раньше
+        `first_seen_before`; при `exclude_review_gift` — не открывали раздел подарка.
+        Читается порциями, поэтому условия проверяются почти в момент отправки.
+        """
+        sql = (
+            "SELECT user_id FROM users WHERE broadcast_sent = 0 "
+            "AND broadcast_failed_at IS NULL AND first_seen < ? AND user_id > ?"
+        )
+        if exclude_review_gift:
+            sql += " AND review_gift_at IS NULL"
+        sql += " ORDER BY user_id LIMIT ?"
+        async with self._conn.execute(
+            sql, (utc_now_iso(first_seen_before), after_id, limit)
+        ) as cur:
+            rows = await cur.fetchall()
+        return [row[0] for row in rows]
+
+    async def count_regular_recipients(
+        self, first_seen_before: datetime, exclude_review_gift: bool
+    ) -> int:
+        """Сколько пользователей сейчас подходит под регулярную рассылку."""
+        sql = (
+            "SELECT COUNT(*) FROM users WHERE broadcast_sent = 0 "
+            "AND broadcast_failed_at IS NULL AND first_seen < ?"
+        )
+        if exclude_review_gift:
+            sql += " AND review_gift_at IS NULL"
+        async with self._conn.execute(sql, (utc_now_iso(first_seen_before),)) as cur:
+            row = await cur.fetchone()
+        return row[0]
+
+    async def mark_broadcast_delivered(self, user_id: int, now: datetime | None = None) -> None:
+        """Регулярная рассылка доставлена: больше этому пользователю не отправляется."""
+        await self._conn.execute(
+            "UPDATE users SET broadcast_sent = 1, broadcast_at = ? WHERE user_id = ?",
+            (utc_now_iso(now), user_id),
+        )
+        await self._conn.commit()
+
+    async def mark_broadcast_failed(self, user_id: int, now: datetime | None = None) -> None:
+        """Рассылка не дошла (бот заблокирован): рассылки этому пользователю не отправляются."""
+        await self._conn.execute(
+            "UPDATE users SET broadcast_failed_at = ? WHERE user_id = ?",
+            (utc_now_iso(now), user_id),
+        )
+        await self._conn.commit()
+
+    # --- Настройки регулярной рассылки ---
+
+    async def get_broadcast(self) -> BroadcastSettings | None:
+        """Настройки регулярной рассылки; None — ещё не настраивалась."""
+        async with self._conn.execute(
+            "SELECT enabled, send_time, days, exclude_review_gift, text_html, media_type, "
+            "media_file_id, updated_at, updated_by, last_run_date "
+            "FROM broadcast_settings WHERE id = 1"
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        enabled, send_time, days, exclude, *rest = row
+        return BroadcastSettings(bool(enabled), send_time, days, bool(exclude), *rest)
+
+    async def save_broadcast(
+        self,
+        *,
+        send_time: str,
+        days: int,
+        exclude_review_gift: bool,
+        text_html: str,
+        media_type: str | None,
+        media_file_id: str | None,
+        updated_by: int,
+        run_date: str | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        """Сохраняет настройки и включает рассылку.
+
+        `run_date` — считать рассылку за эту дату уже выполненной; None — дату последнего
+        запуска не трогать.
+        """
+        await self._conn.execute(
+            "INSERT INTO broadcast_settings (id, enabled, send_time, days, exclude_review_gift, "
+            "text_html, media_type, media_file_id, updated_at, updated_by, last_run_date) "
+            "VALUES (1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET enabled = 1, "
+            "send_time = excluded.send_time, days = excluded.days, "
+            "exclude_review_gift = excluded.exclude_review_gift, "
+            "text_html = excluded.text_html, media_type = excluded.media_type, "
+            "media_file_id = excluded.media_file_id, updated_at = excluded.updated_at, "
+            "updated_by = excluded.updated_by, "
+            "last_run_date = COALESCE(excluded.last_run_date, last_run_date)",
+            (
+                send_time,
+                days,
+                int(exclude_review_gift),
+                text_html,
+                media_type,
+                media_file_id,
+                utc_now_iso(now),
+                updated_by,
+                run_date,
+            ),
+        )
+        await self._conn.commit()
+
+    async def set_broadcast_enabled(self, enabled: bool, run_date: str | None = None) -> bool:
+        """Включает или выключает рассылку; `run_date` — как в `save_broadcast`.
+
+        Возвращает False, если рассылка ещё не настраивалась.
+        """
+        cur = await self._conn.execute(
+            "UPDATE broadcast_settings SET enabled = ?, "
+            "last_run_date = COALESCE(?, last_run_date) WHERE id = 1",
+            (int(enabled), run_date),
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
+
+    async def mark_broadcast_run(self, run_date: str) -> None:
+        """Запоминает московскую дату последнего запуска регулярной рассылки."""
+        await self._conn.execute(
+            "UPDATE broadcast_settings SET last_run_date = ? WHERE id = 1", (run_date,)
+        )
+        await self._conn.commit()
 
     # --- Статистика ---
     # Границы — полуоткрытый диапазон UTC [start, end); None — без ограничения с этой стороны.
