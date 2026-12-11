@@ -25,9 +25,11 @@ from bot.services.broadcast import (
 )
 from bot.services.sender import Sender, SendOutcome
 from bot.services.stats import build_stat_text
+from bot.tg.keyboards import broadcast_kb
 from bot.timeutil import MSK
 
 MANAGER_URL = "https://t.me/manager"
+MARKUP = broadcast_kb(MANAGER_URL)
 ADMINS = frozenset({901, 902})
 
 
@@ -64,7 +66,7 @@ def make_bot(side_effect=None) -> MagicMock:
 
 
 def make_sender(bot) -> Sender:
-    return Sender(bot, MANAGER_URL, sleep=AsyncMock())
+    return Sender(bot, sleep=AsyncMock())
 
 
 def sent_to(bot: MagicMock) -> list[int]:
@@ -146,7 +148,7 @@ async def test_send_regular_marks_each_user(db):
             raise TelegramNetworkError(method=MagicMock(), message="timeout")
 
     bot = make_bot(fail)
-    result = await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    result = await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
 
     assert sent_to(bot) == [1, 2, 3]
     assert result == {SendOutcome.DELIVERED: 1, SendOutcome.BLOCKED: 1, SendOutcome.FAILED: 1}
@@ -159,7 +161,7 @@ async def test_send_regular_marks_each_user(db):
 
     # На следующий день: 1 уже получил, 2 заблокировал, 3 — повтор.
     bot = make_bot()
-    await send_regular(db, make_sender(bot), date(2026, 12, 21))
+    await send_regular(db, make_sender(bot), date(2026, 12, 21), MARKUP)
     assert sent_to(bot) == [3]
 
 
@@ -169,8 +171,9 @@ async def test_send_regular_with_review_gift_exclusion(db):
     await db.mark_review_gift(2)
     await configure(db, exclude=True)
     bot = make_bot()
-    await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
     assert sent_to(bot) == [1]
+    assert bot.send_message.await_args.kwargs["reply_markup"] is MARKUP  # «Написать менеджеру»
 
 
 async def test_send_regular_without_exclusion_sends_to_review_gift_users(db):
@@ -178,7 +181,7 @@ async def test_send_regular_without_exclusion_sends_to_review_gift_users(db):
     await db.mark_review_gift(1)
     await configure(db, exclude=False)
     bot = make_bot()
-    await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
     assert sent_to(bot) == [1]
 
 
@@ -186,7 +189,7 @@ async def test_send_regular_photo(db):
     await db.add_user(1, None, msk(1, 10))
     await configure(db, media_type="photo", media_file_id="PHOTO", text_html="")
     bot = make_bot()
-    await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.args == (1, "PHOTO")
 
@@ -203,10 +206,10 @@ async def test_restart_in_the_middle_sends_nobody_twice(db):
 
     bot = make_bot(stop_on_second)
     with pytest.raises(asyncio.CancelledError):
-        await send_regular(db, make_sender(bot), date(2026, 12, 20))
+        await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
 
     bot = make_bot()
-    await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
     assert sent_to(bot) == [2, 3]  # первому повторно не ушло
 
 
@@ -220,14 +223,14 @@ async def test_turning_off_stops_sending(db):
             await db.set_broadcast_enabled(False)
 
     bot = make_bot(turn_off_after_first)
-    await send_regular(db, make_sender(bot), date(2026, 12, 20))
+    await send_regular(db, make_sender(bot), date(2026, 12, 20), MARKUP)
     assert len(sent_to(bot)) == 50  # текущая порция дослана, следующая не начата
 
 
 async def test_stat_counts_regular_broadcasts(db):
     await db.add_user(1, None, msk(1, 10))
     await configure(db)
-    await send_regular(db, make_sender(make_bot()), date(2026, 12, 20))
+    await send_regular(db, make_sender(make_bot()), date(2026, 12, 20), MARKUP)
     text = await build_stat_text(db)
     assert "Отправлено рассылок: 1" in text
 
@@ -246,7 +249,7 @@ async def test_job_sends_once_per_day_at_time(db):
     await configure(db, send_time="12:00")
     await db.mark_broadcast_run("2026-12-19")
     bot = make_bot()
-    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS)
+    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS, MANAGER_URL)
 
     await run_job(job, msk(20, 11, 59))
     assert sent_to(bot) == []
@@ -268,7 +271,7 @@ async def test_job_sends_once_per_day_at_time(db):
 async def test_job_does_nothing_when_off_or_not_configured(db):
     await db.add_user(1, None, msk(1, 10))
     bot = make_bot()
-    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS)
+    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS, MANAGER_URL)
     await run_job(job, msk(20, 12))
     await configure(db)
     await db.set_broadcast_enabled(False)
@@ -285,7 +288,7 @@ async def test_job_does_not_start_twice_while_running(db):
         await release.wait()
 
     bot = make_bot(slow)
-    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS)
+    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS, MANAGER_URL)
     await job.job(msk(20, 12))
     await asyncio.sleep(0)
     first = job._task
@@ -303,7 +306,7 @@ async def test_bad_attachment_stops_disables_and_notifies_admins(db):
     error = TelegramBadRequest(method=MagicMock(), message="Bad Request: wrong file identifier")
     bot = make_bot()
     bot.send_photo.side_effect = error
-    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS)
+    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS, MANAGER_URL)
 
     await run_job(job, msk(20, 12))
 
@@ -325,7 +328,7 @@ async def test_stop_cancels_running_broadcast(db):
         await asyncio.Event().wait()
 
     bot = make_bot(forever)
-    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS)
+    job = RegularBroadcast(bot, db, make_sender(bot), ADMINS, MANAGER_URL)
     await job.job(msk(20, 12))
     await asyncio.sleep(0)
     await job.stop()

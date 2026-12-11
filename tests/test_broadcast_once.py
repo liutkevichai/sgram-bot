@@ -54,7 +54,7 @@ def make_bot(side_effect=None) -> MagicMock:
 
 
 def make_sender(bot) -> Sender:
-    return Sender(bot, MANAGER_URL, sleep=AsyncMock())
+    return Sender(bot, sleep=AsyncMock())
 
 
 def sent_to(bot: MagicMock) -> list[int]:
@@ -157,6 +157,7 @@ async def test_without_exclusion_review_gift_users_receive(db):
     counts = await send_once(db, make_sender(bot))
     assert sent_to(bot) == [1]
     assert counts.excluded == 0
+    assert bot.send_message.await_args.kwargs["reply_markup"] is None  # объявление без кнопок
 
 
 # --- По расписанию ---
@@ -281,7 +282,7 @@ async def test_waits_for_regular_broadcast_and_can_be_cancelled_meanwhile(db):
 
     bot = make_bot(slow_regular)
     sender = make_sender(bot)
-    regular = RegularBroadcast(bot, db, sender, ADMINS)
+    regular = RegularBroadcast(bot, db, sender, ADMINS, MANAGER_URL)
     once = OnceBroadcast(bot, db, sender, ADMINS)
     await regular.job(msk(20, 12))
     await asyncio.sleep(0)
@@ -319,7 +320,7 @@ async def test_regular_and_once_run_in_turn(db):
 
     bot = make_bot(record)
     sender = make_sender(bot)
-    regular = RegularBroadcast(bot, db, sender, ADMINS)
+    regular = RegularBroadcast(bot, db, sender, ADMINS, MANAGER_URL)
     once = OnceBroadcast(bot, db, sender, ADMINS)
     await regular.job(msk(20, 12))
     await once.job(msk(20, 12))

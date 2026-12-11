@@ -11,6 +11,7 @@
 Каждый получатель отмечается в БД сразу после отправки, поэтому перезапуск посреди
 рассылки ничего не дублирует: в тот же день рассылка продолжится с оставшимися.
 Отдельного итога админам нет: результат виден в /stat и ежедневном отчёте.
+Под сообщением — кнопка «Написать менеджеру».
 """
 
 import asyncio
@@ -21,11 +22,13 @@ from contextlib import suppress
 from datetime import date, datetime, timedelta
 
 from aiogram import Bot
+from aiogram.types import InlineKeyboardMarkup
 
 from bot import texts
 from bot.db import BroadcastSettings, Database
 from bot.services.daily_stat import is_due, next_report_date
 from bot.services.sender import BroadcastMessage, BroadcastMessageError, Sender, SendOutcome
+from bot.tg.keyboards import broadcast_kb
 from bot.timeutil import msk_days_to_utc, now_utc, parse_time, to_msk
 
 logger = logging.getLogger(__name__)
@@ -106,8 +109,11 @@ async def notify_admins(bot: Bot, admin_ids: frozenset[int], text: str) -> None:
             logger.exception("Не удалось отправить уведомление админу %s", admin_id)
 
 
-async def send_regular(db: Database, sender: Sender, run_date: date) -> Counter[SendOutcome]:
-    """Рассылает регулярную рассылку всем подходящим на `run_date`. Возвращает итоги.
+async def send_regular(
+    db: Database, sender: Sender, run_date: date, markup: InlineKeyboardMarkup
+) -> Counter[SendOutcome]:
+    """Рассылает регулярную рассылку всем подходящим на `run_date` (с клавиатурой `markup`).
+    Возвращает итоги.
 
     Если рассылку выключили посреди отправки — останавливается. Ошибка самого
     сообщения — BroadcastMessageError.
@@ -129,7 +135,7 @@ async def send_regular(db: Database, sender: Sender, run_date: date) -> Counter[
             break
         message = message_of(setting)
         for user_id in batch:
-            outcome = await sender.deliver(user_id, message)
+            outcome = await sender.deliver(user_id, message, markup)
             result[outcome] += 1
             if outcome is SendOutcome.DELIVERED:
                 await db.mark_broadcast_delivered(user_id, now_utc())
@@ -146,11 +152,19 @@ class RegularBroadcast:
     не ждёт её окончания, бот всё это время отвечает пользователям.
     """
 
-    def __init__(self, bot: Bot, db: Database, sender: Sender, admin_ids: frozenset[int]) -> None:
+    def __init__(
+        self,
+        bot: Bot,
+        db: Database,
+        sender: Sender,
+        admin_ids: frozenset[int],
+        manager_url: str,
+    ) -> None:
         self._bot = bot
         self._db = db
         self._sender = sender
         self._admin_ids = admin_ids
+        self._markup = broadcast_kb(manager_url)
         self._task: asyncio.Task | None = None
 
     @property
@@ -177,7 +191,7 @@ class RegularBroadcast:
         async with self._sender.lock:
             logger.info("Регулярная рассылка за %s: начало", run_date)
             try:
-                result = await send_regular(self._db, self._sender, run_date)
+                result = await send_regular(self._db, self._sender, run_date, self._markup)
             except BroadcastMessageError as e:
                 logger.error("Регулярная рассылка остановлена: Telegram не принял сообщение: %s", e)
                 await self._db.set_broadcast_enabled(False)

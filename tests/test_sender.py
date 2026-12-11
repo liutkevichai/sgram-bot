@@ -35,6 +35,7 @@ from bot.services.sender import (
     send_broadcast_message,
     utf16_len,
 )
+from bot.tg.keyboards import broadcast_kb
 
 MANAGER_URL = "https://t.me/manager"
 
@@ -184,9 +185,9 @@ def manager_button(markup: InlineKeyboardMarkup):
         (BroadcastMessage("", "photo", "p"), "send_photo"),
     ],
 )
-async def test_send_picks_method_and_adds_manager_button(message, method):
+async def test_send_picks_method_and_adds_keyboard(message, method):
     bot = make_bot()
-    await send_broadcast_message(bot, 42, message, MANAGER_URL)
+    await send_broadcast_message(bot, 42, message, broadcast_kb(MANAGER_URL))
     called = getattr(bot, method)
     called.assert_awaited_once()
     for other in {"send_message", "send_photo", "send_document"} - {method}:
@@ -201,12 +202,37 @@ async def test_send_picks_method_and_adds_manager_button(message, method):
         assert kwargs["caption"] == (message.text_html or None)
 
 
+@pytest.mark.parametrize(
+    ("message", "method"),
+    [
+        (BroadcastMessage("Текст"), "send_message"),
+        (BroadcastMessage("Подпись", MediaType.PHOTO, "p"), "send_photo"),
+        (BroadcastMessage("", MediaType.DOCUMENT, "d"), "send_document"),
+    ],
+)
+async def test_send_without_keyboard(message, method):
+    bot = make_bot()
+    await send_broadcast_message(bot, 42, message)
+    _, kwargs = getattr(bot, method).await_args
+    assert kwargs["reply_markup"] is None
+
+
 # --- Отправитель ---
 
 
 def make_sender(bot) -> tuple[Sender, AsyncMock]:
     sleep = AsyncMock()
-    return Sender(bot, MANAGER_URL, sleep=sleep), sleep
+    return Sender(bot, sleep=sleep), sleep
+
+
+async def test_deliver_passes_keyboard():
+    bot = make_bot()
+    sender, _ = make_sender(bot)
+    markup = broadcast_kb(MANAGER_URL)
+    await sender.deliver(1, BroadcastMessage("x"), markup)
+    assert bot.send_message.await_args.kwargs["reply_markup"] is markup
+    await sender.deliver(1, BroadcastMessage("x"))
+    assert bot.send_message.await_args.kwargs["reply_markup"] is None
 
 
 async def test_deliver_success_with_rate_pause():

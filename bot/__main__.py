@@ -55,8 +55,8 @@ async def main() -> None:
     dp.update.outer_middleware(SaveUserMiddleware(db))
     dp.include_routers(*get_routers())
 
-    sender = Sender(bot, settings.manager_url)
-    regular_broadcast = RegularBroadcast(bot, db, sender, settings.admin_ids)
+    sender = Sender(bot)
+    regular_broadcast = RegularBroadcast(bot, db, sender, settings.admin_ids, settings.manager_url)
     once_broadcast = OnceBroadcast(bot, db, sender, settings.admin_ids)
     scheduler = Scheduler(
         [

@@ -48,7 +48,9 @@ async def test_full_dialog_plans_broadcast(chat, db):
     assert last_text(await chat.send("9:30")) == texts.ONCE_ASK_EXCLUDE
     assert last_text(await chat.press(BroadAction.YES)) == texts.ONCE_ASK_MESSAGE
 
-    header, preview, confirm = texts_of(await chat.send("Скидка 20% 🔥"))
+    calls = await chat.send("Скидка 20% 🔥")
+    header, preview, confirm = texts_of(calls)
+    assert calls[1].reply_markup is None  # объявление — без кнопок
     assert header.startswith("👀 <b>Предпросмотр разовой рассылки</b>")
     assert f"<b>{TOMORROW} 09:30</b>" in header
     assert "подходят пользователей: <b>1</b>" in header

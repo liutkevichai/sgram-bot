@@ -3,7 +3,8 @@
 Сообщение рассылки — текст, или картинка с подписью, или файл с подписью (подпись
 необязательна). Текст хранится как HTML с оформлением, вложение — только как `file_id`:
 Telegram уже хранит файл, бот пересылает его пользователям без повторной загрузки.
-Под каждым сообщением — кнопка «Написать менеджеру».
+Клавиатуру под сообщением выбирает рассылка: у регулярной — кнопка «Написать менеджеру»,
+у разовой (объявления) кнопок нет.
 """
 
 import asyncio
@@ -16,10 +17,9 @@ from enum import Enum, StrEnum
 from aiogram import Bot
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardMarkup, Message
 
 from bot import texts
-from bot.tg.keyboards import broadcast_kb
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +113,12 @@ def parse_broadcast_message(message: Message) -> BroadcastMessage:
 
 
 async def send_broadcast_message(
-    bot: Bot, chat_id: int, message: BroadcastMessage, manager_url: str
+    bot: Bot,
+    chat_id: int,
+    message: BroadcastMessage,
+    markup: InlineKeyboardMarkup | None = None,
 ) -> None:
     """Отправляет сообщение рассылки одному получателю (и админу при предпросмотре)."""
-    markup = broadcast_kb(manager_url)
     caption = message.text_html or None
     match message.media_type:
         case MediaType.PHOTO:
@@ -157,25 +159,29 @@ class Sender:
     def __init__(
         self,
         bot: Bot,
-        manager_url: str,
         rate: float = MESSAGES_PER_SECOND,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.bot = bot
-        self.manager_url = manager_url
         self.lock = asyncio.Lock()
         self._delay = 1 / rate
         self._sleep = sleep
 
-    async def deliver(self, chat_id: int, message: BroadcastMessage) -> SendOutcome:
-        """Отправляет сообщение одному пользователю и говорит, чем кончилось.
+    async def deliver(
+        self,
+        chat_id: int,
+        message: BroadcastMessage,
+        markup: InlineKeyboardMarkup | None = None,
+    ) -> SendOutcome:
+        """Отправляет сообщение (с клавиатурой `markup`, если она есть) одному пользователю
+        и говорит, чем кончилось.
 
         Ошибка самого сообщения (а не получателя) — BroadcastMessageError.
         """
         outcome = SendOutcome.FAILED
         for _ in range(MAX_RETRY_AFTER + 1):
             try:
-                await send_broadcast_message(self.bot, chat_id, message, self.manager_url)
+                await send_broadcast_message(self.bot, chat_id, message, markup)
             except TelegramRetryAfter as e:
                 logger.warning("Рассылка: Telegram просит подождать %s с", e.retry_after)
                 await self._sleep(e.retry_after)

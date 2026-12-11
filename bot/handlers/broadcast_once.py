@@ -18,7 +18,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import texts
-from bot.config import Settings
 from bot.db import Database, ScheduledBroadcast
 from bot.handlers.broadcast import (
     close_question,
@@ -75,14 +74,14 @@ async def describe(db: Database, send_at: datetime, exclude: bool) -> str:
 
 @router.message(Command("broad", magic=F.args.lower().startswith("once")))
 async def cmd_broad_once(
-    message: Message, command: CommandObject, state: FSMContext, db: Database, settings: Settings
+    message: Message, command: CommandObject, state: FSMContext, db: Database
 ) -> None:
     words = command.args.lower().split()
     match words:
         case ["once"]:
-            await start_dialog(message, state, db, settings)
+            await start_dialog(message, state, db)
         case ["once", "show"]:
-            if await show_once(message, db, settings) is None:
+            if await show_once(message, db) is None:
                 await message.answer(texts.ONCE_NONE)
         case ["once", "cancel"]:
             await cancel_once(message.bot, message.chat.id, db)
@@ -90,9 +89,7 @@ async def cmd_broad_once(
             await message.answer(texts.ONCE_BAD_ARGS)
 
 
-async def show_once(
-    message: Message, db: Database, settings: Settings
-) -> ScheduledBroadcast | None:
+async def show_once(message: Message, db: Database) -> ScheduledBroadcast | None:
     """Показывает рассылку (настройки и сообщение). None — рассылки нет, ничего не отправлено."""
     once = await db.get_once()
     if once is None:
@@ -111,7 +108,7 @@ async def show_once(
             created_by=once.created_by,
         )
     )
-    await send_preview(message.bot, message.chat.id, message_of(once), settings)
+    await send_preview(message.bot, message.chat.id, message_of(once), None)  # без кнопок
     return once
 
 
@@ -125,16 +122,14 @@ async def cancel_once(bot: Bot, chat_id: int, db: Database) -> None:
         await bot.send_message(chat_id, texts.ONCE_NONE)
 
 
-async def start_dialog(
-    message: Message, state: FSMContext, db: Database, settings: Settings
-) -> None:
+async def start_dialog(message: Message, state: FSMContext, db: Database) -> None:
     await state.clear()
     once = await db.get_once()
     if once is not None and once.started:
         await message.answer(texts.ONCE_RUNNING.format(delivered=once.counts.delivered))
         return
     if once is not None:
-        await show_once(message, db, settings)
+        await show_once(message, db)
         await state.set_state(OnceSetup.existing)
         await message.answer(texts.ONCE_EXISTING_ASK, reply_markup=once_existing_kb())
         return
@@ -233,9 +228,7 @@ async def step_exclude_text(message: Message, state: FSMContext) -> None:
 
 
 @router.message(OnceSetup.message)
-async def step_message(
-    message: Message, state: FSMContext, db: Database, settings: Settings
-) -> None:
+async def step_message(message: Message, state: FSMContext, db: Database) -> None:
     broadcast = await receive_message(message, state)
     if broadcast is None:
         return
@@ -246,8 +239,8 @@ async def step_message(
         now=texts.ONCE_PREVIEW_NOW if send_at <= now_utc() else "",
     )
     await preview_and_confirm(
-        message, state, settings, broadcast, header, texts.ONCE_CONFIRM, OnceSetup.confirm
-    )
+        message, state, broadcast, None, header, texts.ONCE_CONFIRM, OnceSetup.confirm
+    )  # объявление — без кнопок
 
 
 @router.message(OnceSetup.confirm)

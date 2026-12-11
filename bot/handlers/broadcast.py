@@ -16,7 +16,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from bot import texts
 from bot.config import Settings
@@ -43,6 +43,7 @@ from bot.tg.keyboards import (
     broad_cancel_kb,
     broad_confirm_kb,
     broad_yes_no_kb,
+    broadcast_kb,
 )
 from bot.timeutil import (
     format_date,
@@ -154,15 +155,16 @@ async def show_broadcast(message: Message, db: Database, settings: Settings) -> 
         )
     )
     broadcast = BroadcastMessage(setting.text_html, setting.media_type, setting.media_file_id)
-    await send_preview(message.bot, message.chat.id, broadcast, settings)
+    await send_preview(message.bot, message.chat.id, broadcast, broadcast_kb(settings.manager_url))
 
 
 async def send_preview(
-    bot: Bot, chat_id: int, broadcast: BroadcastMessage, settings: Settings
+    bot: Bot, chat_id: int, broadcast: BroadcastMessage, markup: InlineKeyboardMarkup | None
 ) -> bool:
-    """Сообщение рассылки админу — точно как его увидят пользователи. False — не вышло."""
+    """Сообщение рассылки админу — точно как его увидят пользователи, с той же клавиатурой
+    `markup`. False — не вышло."""
     try:
-        await send_broadcast_message(bot, chat_id, broadcast, settings.manager_url)
+        await send_broadcast_message(bot, chat_id, broadcast, markup)
     except TelegramBadRequest as e:
         logger.warning("Предпросмотр рассылки не отправлен: %s", e.message)
         await bot.send_message(
@@ -247,15 +249,15 @@ async def receive_message(message: Message, state: FSMContext) -> BroadcastMessa
 async def preview_and_confirm(
     message: Message,
     state: FSMContext,
-    settings: Settings,
     broadcast: BroadcastMessage,
+    markup: InlineKeyboardMarkup | None,
     header: str,
     confirm: str,
     confirm_state: State,
 ) -> None:
     """Предпросмотр (заголовок, затем сообщение как у пользователей) и «Сохранить»/«Отмена»."""
     await message.answer(header)
-    if not await send_preview(message.bot, message.chat.id, broadcast, settings):
+    if not await send_preview(message.bot, message.chat.id, broadcast, markup):
         return  # ждём другое сообщение на том же шаге
     await state.update_data(
         text_html=broadcast.text_html,
@@ -277,8 +279,8 @@ async def step_message(message: Message, state: FSMContext, settings: Settings) 
     await preview_and_confirm(
         message,
         state,
-        settings,
         broadcast,
+        broadcast_kb(settings.manager_url),
         texts.BROAD_PREVIEW.format(settings=describe(data["time"], data["days"], data["exclude"])),
         texts.BROAD_CONFIRM,
         BroadSetup.confirm,
