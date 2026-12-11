@@ -212,7 +212,7 @@ bot/
   handlers/         обработчики сообщений и кнопок по разделам
   services/         логика: каталог, PDF, статистика, CSV, отчёты, рассылки, планировщик
 tests/              тесты pytest
-scripts/            служебные скрипты (аватарка бота)
+scripts/            служебные скрипты (аватарка бота, обновление на сервере, отправка PDF)
 catalog.example.toml  образец каталога PDF
 .env.example        образец настроек
 Dockerfile, docker-compose.yml

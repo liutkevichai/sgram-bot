@@ -84,3 +84,9 @@ docker compose logs -f          # смотреть логи (выход: Ctrl+C,
 docker compose down             # остановить бота
 docker compose ps               # проверить, запущен ли контейнер
 ```
+
+С компьютера (PowerShell, папка проекта) — отправить `files\` (PDF и каталог) на сервер целиком:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\upload-files.ps1
+```
