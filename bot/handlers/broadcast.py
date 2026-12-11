@@ -226,23 +226,35 @@ async def step_days(message: Message, state: FSMContext) -> None:
     await message.answer(texts.BROAD_ASK_MESSAGE, reply_markup=broad_cancel_kb())
 
 
-@router.message(BroadSetup.message)
-async def step_message(message: Message, state: FSMContext, settings: Settings) -> None:
+async def receive_message(message: Message, state: FSMContext) -> BroadcastMessage | None:
+    """Шаг «сообщение рассылки» (общий для /broad и /broad once).
+
+    Неподходящее сообщение — объяснение админу и None: ждём другое на том же шаге.
+    """
     data = await state.get_data()
     album = message.media_group_id
     if album is not None and album == data.get("rejected_album"):
-        return  # остальные части уже отклонённого альбома — без повторной подсказки
+        return None  # остальные части уже отклонённого альбома — без повторной подсказки
     try:
-        broadcast = parse_broadcast_message(message)
+        return parse_broadcast_message(message)
     except MessageRejected as e:
         if album is not None:
             await state.update_data(rejected_album=album)
         await message.answer(e.reply, reply_markup=broad_cancel_kb())
-        return
+        return None
 
-    await message.answer(
-        texts.BROAD_PREVIEW.format(settings=describe(data["time"], data["days"], data["exclude"]))
-    )
+
+async def preview_and_confirm(
+    message: Message,
+    state: FSMContext,
+    settings: Settings,
+    broadcast: BroadcastMessage,
+    header: str,
+    confirm: str,
+    confirm_state: State,
+) -> None:
+    """Предпросмотр (заголовок, затем сообщение как у пользователей) и «Сохранить»/«Отмена»."""
+    await message.answer(header)
     if not await send_preview(message.bot, message.chat.id, broadcast, settings):
         return  # ждём другое сообщение на том же шаге
     await state.update_data(
@@ -250,11 +262,27 @@ async def step_message(message: Message, state: FSMContext, settings: Settings) 
         media_type=broadcast.media_type,
         media_file_id=broadcast.media_file_id,
     )
-    await state.set_state(BroadSetup.confirm)
-    confirm = texts.BROAD_CONFIRM
+    await state.set_state(confirm_state)
     if has_premium_emoji(message):
         confirm = texts.BROAD_PREMIUM_EMOJI + "\n\n" + confirm
     await message.answer(confirm, reply_markup=broad_confirm_kb())
+
+
+@router.message(BroadSetup.message)
+async def step_message(message: Message, state: FSMContext, settings: Settings) -> None:
+    broadcast = await receive_message(message, state)
+    if broadcast is None:
+        return
+    data = await state.get_data()
+    await preview_and_confirm(
+        message,
+        state,
+        settings,
+        broadcast,
+        texts.BROAD_PREVIEW.format(settings=describe(data["time"], data["days"], data["exclude"])),
+        texts.BROAD_CONFIRM,
+        BroadSetup.confirm,
+    )
 
 
 @router.message(BroadSetup.confirm)

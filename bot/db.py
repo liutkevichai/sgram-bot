@@ -1,5 +1,5 @@
-"""Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов
-и регулярной рассылки."""
+"""Работа с SQLite: подключение, миграции, пользователи, кеш PDF, настройки админов,
+регулярная и разовая рассылки."""
 
 import logging
 from dataclasses import dataclass
@@ -61,6 +61,25 @@ MIGRATIONS: tuple[str, ...] = (
         last_run_date       TEXT NULL
     );
     """,
+    # 5: запланированная разовая рассылка — одна строка (id = 1), удаляется после отправки.
+    # progress_user_id: NULL — ещё не начата; иначе — id последнего обработанного пользователя.
+    """
+    CREATE TABLE scheduled_broadcast (
+        id                  INTEGER PRIMARY KEY CHECK (id = 1),
+        send_at             TEXT NOT NULL,
+        exclude_review_gift INTEGER NOT NULL,
+        text_html           TEXT NOT NULL DEFAULT '',
+        media_type          TEXT NULL,
+        media_file_id       TEXT NULL,
+        created_at          TEXT NOT NULL,
+        created_by          INTEGER NOT NULL,
+        progress_user_id    INTEGER NULL,
+        delivered           INTEGER NOT NULL DEFAULT 0,
+        failed              INTEGER NOT NULL DEFAULT 0,
+        excluded            INTEGER NOT NULL DEFAULT 0,
+        skipped_blocked     INTEGER NOT NULL DEFAULT 0
+    );
+    """,
 )
 
 
@@ -114,6 +133,39 @@ class BroadcastSettings:
     updated_at: str
     updated_by: int
     last_run_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class OnceCounts:
+    """Итоги разовой рассылки (копятся в БД по ходу отправки)."""
+
+    delivered: int = 0
+    failed: int = 0  # не дошло: заблокировал бота сейчас или ошибка отправки
+    excluded: int = 0  # открывал раздел подарка (при включённом исключении)
+    skipped_blocked: int = 0  # заблокировал бота раньше — не отправлялось
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledBroadcast:
+    """Запланированная разовая рассылка (строка таблицы scheduled_broadcast).
+
+    `send_at`, `created_at` — UTC, ISO 8601; `progress_user_id` — None, пока не начата,
+    иначе id последнего обработанного пользователя (0 — начата, никого ещё не обработала).
+    """
+
+    send_at: str
+    exclude_review_gift: bool
+    text_html: str
+    media_type: str | None
+    media_file_id: str | None
+    created_at: str
+    created_by: int
+    progress_user_id: int | None
+    counts: OnceCounts
+
+    @property
+    def started(self) -> bool:
+        return self.progress_user_id is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,6 +399,120 @@ class Database:
             "UPDATE broadcast_settings SET last_run_date = ? WHERE id = 1", (run_date,)
         )
         await self._conn.commit()
+
+    # --- Разовая рассылка ---
+    # Строка «начата» (progress_user_id IS NOT NULL) не заменяется и не удаляется командами
+    # админа: проверка и изменение — в одном запросе, без гонки с планировщиком.
+
+    async def get_once(self) -> ScheduledBroadcast | None:
+        """Запланированная (или идущая) разовая рассылка; None — нет."""
+        async with self._conn.execute(
+            "SELECT send_at, exclude_review_gift, text_html, media_type, media_file_id, "
+            "created_at, created_by, progress_user_id, delivered, failed, excluded, "
+            "skipped_blocked FROM scheduled_broadcast WHERE id = 1"
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None
+        send_at, exclude, *rest = row[:8]
+        return ScheduledBroadcast(send_at, bool(exclude), *rest, counts=OnceCounts(*row[8:]))
+
+    async def save_once(
+        self,
+        *,
+        send_at: datetime,
+        exclude_review_gift: bool,
+        text_html: str,
+        media_type: str | None,
+        media_file_id: str | None,
+        created_by: int,
+        now: datetime | None = None,
+    ) -> bool:
+        """Сохраняет разовую рассылку, заменяя ещё не начатую.
+
+        Возвращает False, если сейчас идёт разовая рассылка (её заменить нельзя).
+        """
+        cur = await self._conn.execute(
+            "INSERT INTO scheduled_broadcast (id, send_at, exclude_review_gift, text_html, "
+            "media_type, media_file_id, created_at, created_by) "
+            "VALUES (1, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET send_at = excluded.send_at, "
+            "exclude_review_gift = excluded.exclude_review_gift, "
+            "text_html = excluded.text_html, media_type = excluded.media_type, "
+            "media_file_id = excluded.media_file_id, created_at = excluded.created_at, "
+            "created_by = excluded.created_by "
+            "WHERE scheduled_broadcast.progress_user_id IS NULL",
+            (
+                utc_now_iso(send_at),
+                int(exclude_review_gift),
+                text_html,
+                media_type,
+                media_file_id,
+                utc_now_iso(now),
+                created_by,
+            ),
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
+
+    async def cancel_once(self) -> bool:
+        """Отменяет ещё не начатую разовую рассылку. False — нечего отменять или уже идёт."""
+        cur = await self._conn.execute(
+            "DELETE FROM scheduled_broadcast WHERE id = 1 AND progress_user_id IS NULL"
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
+
+    async def start_once(self, now: datetime) -> bool:
+        """Отмечает разовую рассылку начатой, если её время наступило.
+
+        Уже начатая (перезапуск посреди отправки) остаётся с прежним прогрессом.
+        False — рассылки нет (отменили) или её время ещё не пришло (заменили).
+        """
+        cur = await self._conn.execute(
+            "UPDATE scheduled_broadcast SET progress_user_id = COALESCE(progress_user_id, 0) "
+            "WHERE id = 1 AND send_at <= ?",
+            (utc_now_iso(now),),
+        )
+        await self._conn.commit()
+        return cur.rowcount == 1
+
+    async def save_once_progress(self, user_id: int, counts: OnceCounts) -> None:
+        """Запоминает, до какого пользователя дошла разовая рассылка, и итоги на сейчас."""
+        await self._conn.execute(
+            "UPDATE scheduled_broadcast SET progress_user_id = ?, delivered = ?, failed = ?, "
+            "excluded = ?, skipped_blocked = ? WHERE id = 1",
+            (user_id, counts.delivered, counts.failed, counts.excluded, counts.skipped_blocked),
+        )
+        await self._conn.commit()
+
+    async def finish_once(self) -> None:
+        """Разовая рассылка закончена (или остановлена): строка удаляется."""
+        await self._conn.execute("DELETE FROM scheduled_broadcast WHERE id = 1")
+        await self._conn.commit()
+
+    async def once_candidates(self, after_id: int, limit: int) -> list[tuple[int, bool, bool]]:
+        """Все пользователи с `user_id > after_id` по возрастанию id, порцией до `limit`.
+
+        Для каждого: (user_id, заблокировал ли бота, открывал ли раздел подарка) —
+        кому отправлять, решает рассылка, она же считает исключённых.
+        """
+        async with self._conn.execute(
+            "SELECT user_id, broadcast_failed_at IS NOT NULL, review_gift_at IS NOT NULL "
+            "FROM users WHERE user_id > ? ORDER BY user_id LIMIT ?",
+            (after_id, limit),
+        ) as cur:
+            rows = await cur.fetchall()
+        return [(user_id, bool(blocked), bool(gift)) for user_id, blocked, gift in rows]
+
+    async def count_once_recipients(self, exclude_review_gift: bool) -> int:
+        """Сколько пользователей сейчас получили бы разовую рассылку."""
+        sql = "SELECT COUNT(*) FROM users WHERE broadcast_failed_at IS NULL"
+        if exclude_review_gift:
+            sql += " AND review_gift_at IS NULL"
+        async with self._conn.execute(sql) as cur:
+            row = await cur.fetchone()
+        return row[0]
 
     # --- Статистика ---
     # Границы — полуоткрытый диапазон UTC [start, end); None — без ограничения с этой стороны.

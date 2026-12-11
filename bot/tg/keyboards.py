@@ -41,6 +41,9 @@ class BroadAction(StrEnum):
     NO = "no"
     SAVE = "save"
     CANCEL = "cancel"
+    # Разовая рассылка уже запланирована: заменить её новой или отменить.
+    REPLACE = "replace"
+    DROP = "drop"
 
 
 class BroadCallback(CallbackData, prefix="broad"):
@@ -125,6 +128,17 @@ def broad_yes_no_kb() -> InlineKeyboardMarkup:
                 _broad_button(texts.BTN_NO, BroadAction.NO),
             ],
             [_broad_button(texts.BTN_CANCEL, BroadAction.CANCEL)],
+        ]
+    )
+
+
+def once_existing_kb() -> InlineKeyboardMarkup:
+    """/broad once, когда разовая рассылка уже запланирована."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [_broad_button(texts.BTN_ONCE_REPLACE, BroadAction.REPLACE)],
+            [_broad_button(texts.BTN_ONCE_DROP, BroadAction.DROP)],
+            [_broad_button(texts.BTN_ONCE_KEEP, BroadAction.CANCEL)],
         ]
     )
 

@@ -10,16 +10,33 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, Message
 
 from bot import texts
-from bot.db import Database
+from bot.db import Database, ScheduledBroadcast
 from bot.services.daily_stat import enable_daily_stat, parse_daily_args
 from bot.services.export import build_users_csv, csv_file_name
 from bot.services.stats import build_day_stat_text, build_stat_text
 from bot.tg.filters import IsAdmin
-from bot.timeutil import format_date, format_time, now_utc, parse_date, today_msk
+from bot.timeutil import (
+    format_date,
+    format_dt_msk,
+    format_time,
+    now_utc,
+    parse_date,
+    parse_db_time,
+    today_msk,
+)
 
 router = Router(name="admin")
 router.message.filter(IsAdmin())
 router.callback_query.filter(IsAdmin())
+
+
+def once_status_line(once: ScheduledBroadcast | None) -> str:
+    """Строка о разовой рассылке для /admin."""
+    if once is None:
+        return texts.ONCE_STATUS_LINE_NONE
+    if once.started:
+        return texts.ONCE_STATUS_LINE_RUNNING
+    return texts.ONCE_STATUS_LINE_PLANNED.format(send_at=format_dt_msk(parse_db_time(once.send_at)))
 
 
 @router.message(Command("admin"))
@@ -36,7 +53,8 @@ async def cmd_admin(message: Message, db: Database) -> None:
         broad = texts.BROAD_STATUS_LINE_ON.format(time=broadcast.send_time, days=broadcast.days)
     else:
         broad = texts.BROAD_STATUS_LINE_OFF
-    await message.answer(texts.ADMIN_HELP.format(daily=daily, broad=broad))
+    once = once_status_line(await db.get_once())
+    await message.answer(texts.ADMIN_HELP.format(daily=daily, broad=broad, once=once))
 
 
 # Прерывает любой диалог настройки (рассылки). Работает в любом состоянии диалога.

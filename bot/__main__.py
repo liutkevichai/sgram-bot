@@ -14,6 +14,7 @@ from bot.config import ConfigError, load_settings
 from bot.db import Database
 from bot.handlers import get_routers
 from bot.services.broadcast import RegularBroadcast
+from bot.services.broadcast_once import OnceBroadcast
 from bot.services.catalog import CatalogError, load_catalog
 from bot.services.daily_stat import send_daily_reports
 from bot.services.scheduler import Scheduler
@@ -56,10 +57,12 @@ async def main() -> None:
 
     sender = Sender(bot, settings.manager_url)
     regular_broadcast = RegularBroadcast(bot, db, sender, settings.admin_ids)
+    once_broadcast = OnceBroadcast(bot, db, sender, settings.admin_ids)
     scheduler = Scheduler(
         [
             ("ежедневный отчёт", partial(send_daily_reports, bot, db, settings)),
             ("регулярная рассылка", regular_broadcast.job),
+            ("разовая рассылка", once_broadcast.job),
         ],
     )
     scheduler_task: asyncio.Task | None = None
@@ -76,6 +79,7 @@ async def main() -> None:
             with suppress(asyncio.CancelledError):
                 await scheduler_task
         await regular_broadcast.stop()
+        await once_broadcast.stop()
         await bot.session.close()
         await db.close()
 

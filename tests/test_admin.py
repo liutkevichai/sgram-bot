@@ -71,7 +71,9 @@ async def test_admin_command_shows_help(db):
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     answer.assert_awaited_once()
     assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
-        daily=texts.DAILY_STATUS_OFF, broad=texts.BROAD_STATUS_LINE_NONE
+        daily=texts.DAILY_STATUS_OFF,
+        broad=texts.BROAD_STATUS_LINE_NONE,
+        once=texts.ONCE_STATUS_LINE_NONE,
     )
 
 
@@ -79,7 +81,9 @@ async def test_admin_command_shows_daily_setting(db):
     await db.set_daily_stat(ADMIN_ID, "07:30")
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     assert answer.await_args.args[0] == texts.ADMIN_HELP.format(
-        daily=texts.DAILY_STATUS_ON.format(time="07:30"), broad=texts.BROAD_STATUS_LINE_NONE
+        daily=texts.DAILY_STATUS_ON.format(time="07:30"),
+        broad=texts.BROAD_STATUS_LINE_NONE,
+        once=texts.ONCE_STATUS_LINE_NONE,
     )
 
 
@@ -95,11 +99,32 @@ async def test_admin_command_shows_broadcast_status(db):
     )
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
     on = texts.BROAD_STATUS_LINE_ON.format(time="12:00", days=10)
-    assert answer.await_args.args[0].endswith(on)
+    assert f"<b>Регулярная рассылка:</b> {on}\n" in answer.await_args.args[0]
 
     await db.set_broadcast_enabled(False)
     answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
-    assert answer.await_args.args[0].endswith(texts.BROAD_STATUS_LINE_OFF)
+    assert (
+        f"<b>Регулярная рассылка:</b> {texts.BROAD_STATUS_LINE_OFF}\n"
+        in (answer.await_args.args[0])
+    )
+
+
+async def test_admin_command_shows_once_status(db):
+    await db.save_once(
+        send_at=datetime(2026, 12, 31, 9, 0, tzinfo=UTC),  # 12:00 по Москве
+        exclude_review_gift=False,
+        text_html="С Новым годом",
+        media_type=None,
+        media_file_id=None,
+        created_by=ADMIN_ID,
+    )
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
+    planned = texts.ONCE_STATUS_LINE_PLANNED.format(send_at="31.12.2026 12:00")
+    assert answer.await_args.args[0].endswith(planned)
+
+    await db.start_once(datetime(2026, 12, 31, 9, 0, tzinfo=UTC))
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/admin"), db)
+    assert answer.await_args.args[0].endswith(texts.ONCE_STATUS_LINE_RUNNING)
 
 
 async def test_stat_command(tmp_path):
