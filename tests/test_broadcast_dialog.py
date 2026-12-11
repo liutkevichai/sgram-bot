@@ -1,4 +1,4 @@
-"""Диалог /broad и команды /broad show | on | off — через диспетчер со всеми роутерами.
+"""Диалог /broad и команды /broad_show, /broad_on, /broad_off — через диспетчер со всеми роутерами.
 
 Все запросы бота к Telegram перехватываются и записываются, в сеть ничего не уходит.
 """
@@ -302,7 +302,7 @@ async def test_other_commands_work_during_dialog(chat):
     assert last_text(await chat.send("12:00")) == texts.BROAD_ASK_EXCLUDE
 
 
-# --- /broad show | on | off ---
+# --- /broad_show, /broad_on, /broad_off ---
 
 
 async def save_via_dialog(chat: FakeChat, text: str = "Текст рассылки") -> None:
@@ -312,12 +312,12 @@ async def save_via_dialog(chat: FakeChat, text: str = "Текст рассылк
 
 
 async def test_show_not_configured(chat):
-    assert last_text(await chat.send("/broad show")) == texts.BROAD_NOT_CONFIGURED
+    assert last_text(await chat.send("/broad_show")) == texts.BROAD_NOT_CONFIGURED
 
 
 async def test_show_settings_and_message(chat):
     await save_via_dialog(chat)
-    calls = await chat.send("/broad show")
+    calls = await chat.send("/broad_show")
     info, message = texts_of(calls)
     assert info.startswith("📬 <b>Регулярная рассылка</b> — " + texts.BROAD_SHOW_ON)
     assert "<b>12:00</b>" in info and "<b>10</b>" in info
@@ -327,35 +327,37 @@ async def test_show_settings_and_message(chat):
 
 async def test_off_and_on(chat, db):
     await save_via_dialog(chat)
-    assert last_text(await chat.send("/broad off")) == texts.BROAD_OFF
+    assert last_text(await chat.send("/broad_off")) == texts.BROAD_OFF
     assert not (await db.get_broadcast()).enabled
-    info = texts_of(await chat.send("/broad show"))[0]
+    info = texts_of(await chat.send("/broad_show"))[0]
     assert texts.BROAD_SHOW_OFF in info
 
-    assert last_text(await chat.send("/broad on")).startswith("✅ Регулярная рассылка включена.")
+    assert last_text(await chat.send("/broad_on")).startswith("✅ Регулярная рассылка включена.")
     setting = await db.get_broadcast()
     assert setting.enabled
     assert setting.text_html == "Текст рассылки"
 
 
 async def test_on_without_settings_starts_dialog(chat):
-    calls = await chat.send("/broad on")
+    calls = await chat.send("/broad_on")
     assert texts_of(calls) == [texts.BROAD_ON_NOT_CONFIGURED, texts.BROAD_ASK_TIME]
     assert last_text(await chat.send("12:00")) == texts.BROAD_ASK_EXCLUDE
 
 
 async def test_off_without_settings(chat):
-    assert last_text(await chat.send("/broad off")) == texts.BROAD_OFF_NOT_CONFIGURED
+    assert last_text(await chat.send("/broad_off")) == texts.BROAD_OFF_NOT_CONFIGURED
 
 
-async def test_unknown_args(chat):
-    assert last_text(await chat.send("/broad later")) == texts.BROAD_BAD_ARGS
+@pytest.mark.parametrize("text", ["/broad later", "/broad show", "/broad once"])
+async def test_args_get_hint(chat, text):
+    # У /broad нет параметров: старые формы «/broad show» и т. п. получают подсказку.
+    assert last_text(await chat.send(text)) == texts.BROAD_BAD_ARGS
 
 
 async def test_hidden_from_non_admin(db):
     stranger = FakeChat(db, user_id=222)
     try:
         assert last_text(await stranger.send("/broad")) == texts.FALLBACK
-        assert last_text(await stranger.send("/broad show")) == texts.FALLBACK
+        assert last_text(await stranger.send("/broad_show")) == texts.FALLBACK
     finally:
         stranger.close()

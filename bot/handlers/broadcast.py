@@ -1,4 +1,4 @@
-"""Регулярная рассылка: диалог настройки /broad и команды /broad show | on | off.
+"""Регулярная рассылка: диалог настройки /broad и команды /broad_show, /broad_on, /broad_off.
 
 Диалог — машина состояний aiogram (хранится в памяти): время → исключать ли открывавших
 раздел подарка → число дней → сообщение → предпросмотр и «Сохранить» / «Отмена».
@@ -13,7 +13,7 @@ from datetime import datetime
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandObject, StateFilter
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
@@ -113,30 +113,32 @@ async def cmd_broad(message: Message, state: FSMContext) -> None:
     await start_setup(message, state)
 
 
+# /broad с параметром — подсказка со списком команд (например, старое «/broad show»).
 @router.message(Command("broad", magic=F.args))
-async def cmd_broad_args(
-    message: Message, command: CommandObject, state: FSMContext, db: Database, settings: Settings
-) -> None:
-    match command.args.strip().lower():
-        case "show":
-            await show_broadcast(message, db, settings)
-        case "on":
-            now = now_utc()
-            setting = await turn_on(db, now)
-            if setting is None:
-                await message.answer(texts.BROAD_ON_NOT_CONFIGURED)
-                await start_setup(message, state)
-                return
-            await message.answer(texts.BROAD_ON.format(next=await next_run_text(db, setting, now)))
-        case "off":
-            if await db.set_broadcast_enabled(False):
-                await message.answer(texts.BROAD_OFF)
-            else:
-                await message.answer(texts.BROAD_OFF_NOT_CONFIGURED)
-        case _:
-            await message.answer(texts.BROAD_BAD_ARGS)
+async def cmd_broad_args(message: Message) -> None:
+    await message.answer(texts.BROAD_BAD_ARGS)
 
 
+@router.message(Command("broad_on"))
+async def cmd_broad_on(message: Message, state: FSMContext, db: Database) -> None:
+    now = now_utc()
+    setting = await turn_on(db, now)
+    if setting is None:
+        await message.answer(texts.BROAD_ON_NOT_CONFIGURED)
+        await start_setup(message, state)
+        return
+    await message.answer(texts.BROAD_ON.format(next=await next_run_text(db, setting, now)))
+
+
+@router.message(Command("broad_off"))
+async def cmd_broad_off(message: Message, db: Database) -> None:
+    if await db.set_broadcast_enabled(False):
+        await message.answer(texts.BROAD_OFF)
+    else:
+        await message.answer(texts.BROAD_OFF_NOT_CONFIGURED)
+
+
+@router.message(Command("broad_show"))
 async def show_broadcast(message: Message, db: Database, settings: Settings) -> None:
     setting = await db.get_broadcast()
     if setting is None:
@@ -229,7 +231,7 @@ async def step_days(message: Message, state: FSMContext) -> None:
 
 
 async def receive_message(message: Message, state: FSMContext) -> BroadcastMessage | None:
-    """Шаг «сообщение рассылки» (общий для /broad и /broad once).
+    """Шаг «сообщение рассылки» (общий для /broad и /broad_once).
 
     Неподходящее сообщение — объяснение админу и None: ждём другое на том же шаге.
     """

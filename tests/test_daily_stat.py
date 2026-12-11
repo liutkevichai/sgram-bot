@@ -1,4 +1,4 @@
-"""Ежедневный отчёт /stat daily: разбор команды, «пора ли отправлять», отправка админам."""
+"""Ежедневный отчёт /stat_daily: разбор команды, «пора ли отправлять», отправка админам."""
 
 from datetime import UTC, date, datetime, time
 from unittest.mock import AsyncMock, MagicMock
@@ -56,23 +56,19 @@ def test_msk_helper():
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ("daily", time(9, 0)),
-        ("DAILY", time(9, 0)),
-        ("daily 7:30", time(7, 30)),
-        ("daily 07:30", time(7, 30)),
-        ("daily  23:59 ", time(23, 59)),
-        ("daily 0:00", time(0, 0)),
-        ("daily off", None),
-        ("daily Off", None),
+        (None, time(9, 0)),
+        ("", time(9, 0)),
+        ("7:30", time(7, 30)),
+        ("07:30", time(7, 30)),
+        (" 23:59 ", time(23, 59)),
+        ("0:00", time(0, 0)),
     ],
 )
 def test_parse_daily_args(args, expected):
     assert parse_daily_args(args) == expected
 
 
-@pytest.mark.parametrize(
-    "args", ["", "dailyx", "daily 24:00", "daily 9:60", "daily 9", "daily 9.30", "daily 9:00 x"]
-)
+@pytest.mark.parametrize("args", ["off", "24:00", "9:60", "9", "9.30", "9:00 x"])
 def test_parse_daily_args_rejects(args):
     with pytest.raises(ValueError):
         parse_daily_args(args)

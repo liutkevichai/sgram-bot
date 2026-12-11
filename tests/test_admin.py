@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -148,7 +149,7 @@ async def test_stat_day_command(tmp_path):
     assert answer.await_args.args[0].startswith("📊 <b>Статистика бота на 01.12.2026</b>")
 
 
-@pytest.mark.parametrize("arg", ["31.02.2026", "1.12.2026", "2026-12-01", "вчера"])
+@pytest.mark.parametrize("arg", ["31.02.2026", "1.12.2026", "2026-12-01", "вчера", "daily"])
 async def test_stat_day_bad_date(arg):
     # До БД дело не доходит: дата отклоняется раньше.
     answer = await send_through_bot(make_message(ADMIN_ID, text=f"/stat {arg}"))
@@ -157,7 +158,7 @@ async def test_stat_day_bad_date(arg):
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [("/stat daily", "09:00"), ("/stat daily 7:30", "07:30"), ("/stat Daily 23:59", "23:59")],
+    [("/stat_daily", "09:00"), ("/stat_daily 7:30", "07:30"), ("/stat_daily  23:59", "23:59")],
 )
 async def test_stat_daily_on(db, text, expected):
     answer = await send_through_bot(make_message(ADMIN_ID, text=text), db)
@@ -168,20 +169,20 @@ async def test_stat_daily_on(db, text, expected):
 
 async def test_stat_daily_off(db):
     await db.set_daily_stat(ADMIN_ID, "09:00")
-    answer = await send_through_bot(make_message(ADMIN_ID, text="/stat daily OFF"), db)
+    answer = await send_through_bot(make_message(ADMIN_ID, text="/stat_daily_off"), db)
     assert answer.await_args.args[0] == texts.DAILY_OFF
     assert (await db.get_daily_stat(ADMIN_ID)).time is None
 
 
-@pytest.mark.parametrize("arg", ["daily 25:00", "daily 9", "daily 9:00 off", "dailyx"])
+@pytest.mark.parametrize("arg", ["25:00", "9", "9:00 off", "off"])
 async def test_stat_daily_bad_args(db, arg):
-    answer = await send_through_bot(make_message(ADMIN_ID, text=f"/stat {arg}"), db)
+    answer = await send_through_bot(make_message(ADMIN_ID, text=f"/stat_daily {arg}"), db)
     assert answer.await_args.args[0] == texts.DAILY_BAD_ARGS
     assert await db.get_daily_stat(ADMIN_ID) is None
 
 
 async def test_stat_daily_hidden_from_non_admin(db):
-    answer = await send_through_bot(make_message(222, text="/stat daily"), db)
+    answer = await send_through_bot(make_message(222, text="/stat_daily"), db)
     assert answer.await_args.args[0] == texts.FALLBACK
     assert await db.get_daily_stat(222) is None
 
@@ -225,7 +226,14 @@ def test_admin_router_before_fallback():
 
 def test_admin_commands_include_user_commands():
     assert ADMIN_COMMANDS[: len(USER_COMMANDS)] == USER_COMMANDS
-    assert {c.command for c in ADMIN_COMMANDS} >= {"admin", "stat", "csv"}
+    assert {c.command for c in ADMIN_COMMANDS} >= {"admin", "stat", "csv", "broad", "broad_once"}
+
+
+def test_command_names_allowed_by_telegram():
+    # Telegram: только строчные латинские буквы, цифры и «_», до 32 символов.
+    # С дефисом команда была бы кликабельна лишь до него.
+    for c in ADMIN_COMMANDS:
+        assert re.fullmatch(r"[a-z0-9_]{1,32}", c.command), c.command
 
 
 async def test_setup_commands_sets_default_and_admin_scopes():

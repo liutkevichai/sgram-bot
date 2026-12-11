@@ -1,18 +1,18 @@
-"""Разовая рассылка: диалог /broad once и команды /broad once show | cancel.
+"""Разовая рассылка: диалог /broad_once и команды /broad_once_show, /broad_once_cancel.
 
 Диалог — машина состояний aiogram (в памяти): дата → время → исключать ли открывавших
 раздел подарка → сообщение → предпросмотр и «Сохранить» / «Отмена». Если рассылка уже
 запланирована, сначала показывается она и кнопки «Заменить» / «Отменить» / «Оставить».
 Прервать — /cancel или кнопкой «Отмена». Только для админов.
 
-Роутер подключается раньше роутера /broad: тот принимает любые параметры /broad.
+Роутер подключается раньше роутера /broad: тот отвечает на кнопки из прошлых диалогов.
 """
 
 import logging
 from datetime import datetime
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command, CommandObject, StateFilter
+from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
@@ -72,21 +72,26 @@ async def describe(db: Database, send_at: datetime, exclude: bool) -> str:
 # --- Команды ---
 
 
-@router.message(Command("broad", magic=F.args.lower().startswith("once")))
-async def cmd_broad_once(
-    message: Message, command: CommandObject, state: FSMContext, db: Database
-) -> None:
-    words = command.args.lower().split()
-    match words:
-        case ["once"]:
-            await start_dialog(message, state, db)
-        case ["once", "show"]:
-            if await show_once(message, db) is None:
-                await message.answer(texts.ONCE_NONE)
-        case ["once", "cancel"]:
-            await cancel_once(message.bot, message.chat.id, db)
-        case _:
-            await message.answer(texts.ONCE_BAD_ARGS)
+@router.message(Command("broad_once", magic=F.args.is_(None)))
+async def cmd_broad_once(message: Message, state: FSMContext, db: Database) -> None:
+    await start_dialog(message, state, db)
+
+
+# /broad_once с параметром — подсказка со списком команд.
+@router.message(Command("broad_once", magic=F.args))
+async def cmd_broad_once_args(message: Message) -> None:
+    await message.answer(texts.ONCE_BAD_ARGS)
+
+
+@router.message(Command("broad_once_show"))
+async def cmd_broad_once_show(message: Message, db: Database) -> None:
+    if await show_once(message, db) is None:
+        await message.answer(texts.ONCE_NONE)
+
+
+@router.message(Command("broad_once_cancel"))
+async def cmd_broad_once_cancel(message: Message, db: Database) -> None:
+    await cancel_once(message.bot, message.chat.id, db)
 
 
 async def show_once(message: Message, db: Database) -> ScheduledBroadcast | None:

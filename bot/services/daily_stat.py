@@ -1,4 +1,4 @@
-"""Ежедневный отчёт `/stat daily`: разбор команды, «пора ли отправлять», отправка.
+"""Ежедневный отчёт `/stat_daily`: разбор команды, «пора ли отправлять», отправка.
 
 Каждый админ сам выбирает время (по Москве). Отчёт — то же сообщение, что у /stat.
 Пропущенный отчёт догоняется в тот же день (бот был выключен в 09:00 и включился
@@ -21,19 +21,14 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIME = time(9, 0)
 
 
-def parse_daily_args(args: str) -> time | None:
-    """Параметры `/stat daily [ЧЧ:ММ|off]` → время отчёта; None — выключить.
+def parse_daily_args(args: str | None) -> time:
+    """Параметр `/stat_daily [ЧЧ:ММ]` → время отчёта.
 
-    `daily` — 09:00; `daily 7:30` — 07:30; `daily off` — None. Иначе ValueError.
+    Без параметра — 09:00; `7:30` — 07:30. Иначе ValueError.
     """
-    words = args.split()
-    if not words or words[0].lower() != "daily" or len(words) > 2:
-        raise ValueError(f"неверные параметры /stat daily: {args!r}")
-    if len(words) == 1:
+    if args is None or not args.strip():
         return DEFAULT_TIME
-    if words[1].lower() == "off":
-        return None
-    return parse_time(words[1])
+    return parse_time(args.strip())
 
 
 def is_due(report_time: time, last_date: date | None, now: datetime) -> bool:

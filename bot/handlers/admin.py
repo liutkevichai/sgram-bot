@@ -67,14 +67,14 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
     await message.answer(texts.CANCELLED)
 
 
-# Только /stat без параметров; /stat ДД.ММ.ГГГГ и /stat daily — отдельные хендлеры.
+# Только /stat без параметров; /stat ДД.ММ.ГГГГ — отдельный хендлер.
 @router.message(Command("stat", magic=F.args.is_(None)))
 async def cmd_stat(message: Message, db: Database) -> None:
     await message.answer(await build_stat_text(db))
 
 
-# /stat daily, /stat daily ЧЧ:ММ, /stat daily off — ежедневный отчёт этому админу.
-@router.message(Command("stat", magic=F.args.lower().startswith("daily")))
+# /stat_daily, /stat_daily ЧЧ:ММ — ежедневный отчёт этому админу.
+@router.message(Command("stat_daily"))
 async def cmd_stat_daily(message: Message, command: CommandObject, db: Database) -> None:
     try:
         report_time = parse_daily_args(command.args)
@@ -83,11 +83,6 @@ async def cmd_stat_daily(message: Message, command: CommandObject, db: Database)
         return
 
     admin_id = message.from_user.id
-    if report_time is None:
-        await db.set_daily_stat(admin_id, None)
-        await message.answer(texts.DAILY_OFF)
-        return
-
     now = now_utc()
     next_date = await enable_daily_stat(db, admin_id, report_time, now)
     day = texts.DAILY_TODAY if next_date == today_msk(now) else texts.DAILY_TOMORROW
@@ -96,8 +91,14 @@ async def cmd_stat_daily(message: Message, command: CommandObject, db: Database)
     )
 
 
-# /stat с параметром, кроме /stat daily …: параметр — дата ДД.ММ.ГГГГ.
-@router.message(Command("stat", magic=F.args & ~F.args.lower().startswith("daily")))
+@router.message(Command("stat_daily_off"))
+async def cmd_stat_daily_off(message: Message, db: Database) -> None:
+    await db.set_daily_stat(message.from_user.id, None)
+    await message.answer(texts.DAILY_OFF)
+
+
+# /stat с параметром: параметр — дата ДД.ММ.ГГГГ.
+@router.message(Command("stat", magic=F.args))
 async def cmd_stat_day(message: Message, command: CommandObject, db: Database) -> None:
     try:
         day = parse_date(command.args)
