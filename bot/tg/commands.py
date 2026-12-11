@@ -7,7 +7,7 @@
 import logging
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BotCommand, BotCommandScopeChat, BotCommandScopeDefault
 
 from bot import texts
@@ -34,19 +34,24 @@ ADMIN_COMMANDS = [
 
 
 async def setup_commands(bot: Bot, admin_ids: frozenset[int]) -> None:
-    """Регистрирует меню команд для всех и для каждого админа.
+    """Регистрирует меню команд для всех и для каждого админа (при запуске бота).
 
     Если админ ещё ни разу не писал боту, Telegram отвечает «chat not found»:
     пишем предупреждение в лог и продолжаем — остальные админы и сам бот не страдают.
-    Меню появится у этого админа после следующего перезапуска бота.
+    Меню появится у этого админа, когда он отправит боту /start (см. handlers/start.py).
     """
     await bot.set_my_commands(USER_COMMANDS, scope=BotCommandScopeDefault())
     for admin_id in sorted(admin_ids):
-        try:
-            await bot.set_my_commands(ADMIN_COMMANDS, scope=BotCommandScopeChat(chat_id=admin_id))
-        except TelegramBadRequest as e:
-            logger.warning(
-                "Не удалось показать админ-команды админу %s (он ещё не писал боту?): %s",
-                admin_id,
-                e.message,
-            )
+        await show_admin_commands(bot, admin_id)
+
+
+async def show_admin_commands(bot: Bot, admin_id: int) -> None:
+    """Показывает админ-команды в меню личного чата админа. Ошибку только пишет в лог."""
+    try:
+        await bot.set_my_commands(ADMIN_COMMANDS, scope=BotCommandScopeChat(chat_id=admin_id))
+    except TelegramAPIError as e:
+        logger.warning(
+            "Не удалось показать админ-команды админу %s (он ещё не писал боту?): %s",
+            admin_id,
+            e.message,
+        )

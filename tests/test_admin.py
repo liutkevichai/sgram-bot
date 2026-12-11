@@ -256,3 +256,15 @@ async def test_setup_commands_survives_chat_not_found(caplog):
     # Админ 1 не писал боту — предупреждение в лог, админ 2 всё равно получает меню.
     assert bot.set_my_commands.await_count == 3
     assert "chat not found" in caplog.text
+
+
+@pytest.mark.parametrize(("user_id", "expected_calls"), [(ADMIN_ID, 1), (222, 0)])
+async def test_start_shows_admin_commands_only_to_admin(user_id, expected_calls):
+    # Админ, впервые написавший боту после запуска, получает меню админ-команд по /start.
+    with patch.object(Bot, "set_my_commands", AsyncMock()) as set_cmds:
+        answer = await send_through_bot(make_message(user_id, text="/start"))
+    answer.assert_awaited_once()
+    assert set_cmds.await_count == expected_calls
+    if expected_calls:
+        assert set_cmds.await_args.args[0] == ADMIN_COMMANDS
+        assert set_cmds.await_args.kwargs["scope"] == BotCommandScopeChat(chat_id=ADMIN_ID)
