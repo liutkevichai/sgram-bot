@@ -130,6 +130,7 @@ bot/
 tests/
 scripts/           # служебные скрипты
   set_avatar.py    #   поставить боту аватарку
+  deploy.sh        #   обновление на сервере: код с GitHub, пересборка, проверка лога
 plans/             # план разработки и исходные требования (в .gitignore)
 files/             # PDF (в .gitignore)
 data/              # файл БД (в .gitignore)
@@ -139,6 +140,7 @@ pyproject.toml     # зависимости (точные версии), гру�
 Dockerfile
 docker-compose.yml
 .dockerignore
+.gitattributes     # *.sh — всегда с LF (для сервера)
 README.md          # что умеет бот, команды админов, быстрый старт
 DEPLOY.md          # инструкция по деплою и обновлению на VPS
 COMMANDS.md        # шпаргалка команд разработчика

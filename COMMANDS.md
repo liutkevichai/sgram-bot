@@ -77,6 +77,8 @@ git log --oneline               # история коммитов
 Пошаговая установка и обновление на VPS — в `DEPLOY.md`. Основные команды (выполняются на сервере в папке проекта):
 
 ```bash
+bash scripts/deploy.sh          # обновить бота до версии с GitHub, пересобрать, проверить лог
+bash scripts/deploy.sh --force  # то же, даже если на GitHub нет нового кода
 docker compose up -d --build    # запустить или обновить бота после изменений
 docker compose logs -f          # смотреть логи (выход: Ctrl+C, бот продолжит работать)
 docker compose down             # остановить бота
