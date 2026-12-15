@@ -133,6 +133,14 @@ async def test_missing_file(db, tmp_path):
     bot.send_document.assert_not_awaited()
 
 
+async def test_empty_file(db, pdf_dir):
+    (pdf_dir / ITEM.file).write_bytes(b"")
+    bot = make_bot()
+    with pytest.raises(PdfUnavailable, match="файл пустой"):
+        await send_pdf(bot, CHAT, ITEM, pdf_dir, db)
+    bot.send_document.assert_not_awaited()
+
+
 async def test_too_big_file(db, pdf_dir, monkeypatch):
     monkeypatch.setattr(pdf_module, "MAX_FILE_SIZE", 3)
     bot = make_bot()
