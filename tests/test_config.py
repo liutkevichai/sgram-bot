@@ -63,13 +63,14 @@ def test_admin_ids_invalid(raw):
 
 def test_env_example_lists_all_variables():
     # .env.example — образец для сервера: в нём должны быть все переменные, которые читает бот.
+    # DEPLOY_SERVER бот не читает: она нужна scripts/upload-files.ps1 на компьютере.
     example = Path(__file__).parent.parent / ".env.example"
     keys = {
         line.split("=", 1)[0].strip()
         for line in example.read_text(encoding="utf-8").splitlines()
         if "=" in line and not line.lstrip().startswith("#")
     }
-    assert keys == {*REQUIRED_VARS, "ADMIN_IDS"}
+    assert keys == {*REQUIRED_VARS, "ADMIN_IDS", "DEPLOY_SERVER"}
 
 
 @pytest.mark.parametrize("name", ["MANAGER_URL", "CHANNEL_URL"])
