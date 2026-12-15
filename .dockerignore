@@ -15,5 +15,7 @@ __pycache__/
 .git/
 .pytest_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 tests/
 plans/

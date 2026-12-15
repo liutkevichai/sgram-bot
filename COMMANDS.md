@@ -62,6 +62,14 @@ pytest -v                       # тесты с подробным выводо�
 
 Перед коммитом: `ruff check .`, `ruff format .`, `pytest`.
 
+Покрытие — какая доля кода выполняется во время тестов:
+
+```powershell
+pytest --cov=bot --cov-branch --cov-report=term-missing   # таблица с номерами непокрытых строк
+pytest --cov=bot --cov-branch --cov-report=html           # подробный отчёт в папке htmlcov
+start htmlcov\index.html                                  # открыть этот отчёт в браузере
+```
+
 ## Git
 
 ```powershell

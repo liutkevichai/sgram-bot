@@ -244,6 +244,69 @@ async def test_restart_in_the_middle_continues_without_repeats(db):
     assert await db.get_once() is None
 
 
+async def test_stop_in_the_middle_keeps_broadcast_for_next_start(db):
+    """Остановка бота через stop(): рассылка прервана, но не потеряна и не считается законченной."""
+    for user_id in (1, 2, 3):
+        await db.add_user(user_id, None, msk(1, 10))
+    await plan(db, msk(20, 12))
+    sending_second = asyncio.Event()
+
+    async def hang_on_second(chat_id, *args, **kwargs):
+        if chat_id == 2:
+            sending_second.set()
+            await asyncio.Event().wait()  # отправка «зависла» до остановки бота
+
+    bot = make_bot(hang_on_second)
+    job = OnceBroadcast(bot, db, make_sender(bot), ADMINS)
+    await job.job(msk(20, 12))
+    async with asyncio.timeout(5):
+        await sending_second.wait()
+        assert job.running
+        await job.stop()
+
+    assert not job.running
+    assert admin_reports(bot) == {}  # итога нет: рассылка не закончена
+    once = await db.get_once()
+    assert (once.progress_user_id, once.counts.delivered) == (1, 1)
+
+    bot = make_bot()
+    await run_job(OnceBroadcast(bot, db, make_sender(bot), ADMINS), msk(20, 12, 5))
+    assert sent_to(bot) == [2, 3]
+    assert await db.get_once() is None
+
+
+async def test_stop_without_running_broadcast(db):
+    bot = make_bot()
+    await OnceBroadcast(bot, db, make_sender(bot), ADMINS).stop()
+    bot.send_message.assert_not_awaited()
+
+
+async def test_unexpected_error_stops_and_notifies(db, monkeypatch):
+    """Сбой БД посреди рассылки: она снимается, админы узнают, сколько успело уйти."""
+    for user_id in (1, 2, 3):
+        await db.add_user(user_id, None, msk(1, 10))
+    await plan(db, msk(20, 12))
+    save_progress = Database.save_once_progress
+
+    async def fail_on_second(self, user_id, counts):
+        if user_id == 2:
+            raise RuntimeError("диск переполнен")
+        await save_progress(self, user_id, counts)
+
+    monkeypatch.setattr(Database, "save_once_progress", fail_on_second)
+    bot = make_bot()
+    job = OnceBroadcast(bot, db, make_sender(bot), ADMINS)
+    await run_job(job, msk(20, 12))
+
+    assert sent_to(bot) == [1, 2]  # третьему уже не отправляли
+    expected = texts.ONCE_CRASHED.format(delivered=1)
+    assert admin_reports(bot) == {901: expected, 902: expected}
+    assert await db.get_once() is None
+
+    await run_job(job, msk(20, 13))  # планировщик не запускает её снова
+    assert sent_to(bot) == [1, 2]
+
+
 async def test_bad_attachment_stops_and_notifies(db):
     for user_id in (1, 2):
         await db.add_user(user_id, None, msk(1, 10))
