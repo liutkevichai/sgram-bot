@@ -191,8 +191,9 @@ python -m bot
 [COMMANDS.md](COMMANDS.md). Перед коммитом должны проходить `ruff check .`, `ruff format .`
 и `pytest`.
 
-Тексты сообщений и подписи кнопок — в [bot/texts.py](bot/texts.py), в обработчиках текстов
-нет. Все файлы — в UTF-8. Соглашения и архитектурные решения — в [CLAUDE.md](CLAUDE.md).
+Тексты сообщений и подписи кнопок — в папке [bot/texts/](bot/texts/), по файлу на раздел бота
+(приветствие и меню — `menu.py`, рассылки — `broadcast.py` и т. д.; список — в
+[bot/texts/\_\_init\_\_.py](bot/texts/__init__.py)). В обработчиках текстов нет. Все файлы — в UTF-8. Соглашения и архитектурные решения — в [CLAUDE.md](CLAUDE.md).
 
 ## Деплой
 
@@ -206,7 +207,7 @@ bot/
   __main__.py       точка входа: python -m bot
   config.py         загрузка и проверка .env
   db.py             SQLite и миграции
-  texts.py          все тексты
+  texts/            все тексты, по файлу на раздел бота
   timeutil.py       московское время
   tg/               связка с aiogram: меню команд, фильтр админа, клавиатуры, middleware
   handlers/         обработчики сообщений и кнопок по разделам
