@@ -121,7 +121,7 @@ async def test_recipients_skip_sent_blocked_and_review_gift(db):
         await db.add_user(user_id, None, old)
     await db.mark_broadcast_delivered(1)  # уже получил
     await db.mark_broadcast_failed(2)  # заблокировал бота
-    await db.mark_review_gift(3)  # открывал раздел подарка
+    await db.mark_review_gift(3)  # нажал «Продолжить» в разделе подарка
     cutoff = first_seen_before(date(2026, 12, 20), 10)
 
     assert await db.regular_recipients(cutoff, False, 0, 100) == [3, 4]

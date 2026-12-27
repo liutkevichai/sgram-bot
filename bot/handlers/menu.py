@@ -10,7 +10,14 @@ from bot import texts
 from bot.config import Settings
 from bot.db import Database
 from bot.services.catalog import Catalog, PdfItem
-from bot.tg.keyboards import MenuCallback, Section, main_menu_kb, pdf_list_kb, review_gift_kb
+from bot.tg.keyboards import (
+    MenuCallback,
+    Section,
+    main_menu_kb,
+    pdf_list_kb,
+    review_gift_kb,
+    review_gift_send_kb,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +40,9 @@ def render_section(
         case Section.INSTRUCTIONS:
             return _pdf_section(texts.INSTRUCTIONS, catalog.instructions)
         case Section.REVIEW_GIFT:
-            return texts.REVIEW_GIFT, review_gift_kb(settings.manager_url)
+            return texts.REVIEW_GIFT, review_gift_kb()
+        case Section.REVIEW_GIFT_SEND:
+            return texts.REVIEW_GIFT_SEND, review_gift_send_kb(settings.manager_url)
 
 
 async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup) -> None:
@@ -54,14 +63,14 @@ async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup)
 
 
 async def mark_review_gift(db: Database, user_id: int) -> None:
-    """Отмечает первое открытие раздела «подарок за отзыв» — по отметке рассылки могут
-    пропускать пользователя. Сбой записи в БД не мешает показать раздел.
+    """Отмечает первое нажатие «Продолжить» в разделе «подарок за отзыв» — по отметке
+    рассылки могут пропускать пользователя. Сбой записи в БД не мешает показать раздел.
     """
     try:
         if await db.mark_review_gift(user_id):
-            logger.info("Пользователь %d впервые открыл раздел подарка за отзыв", user_id)
+            logger.info("Пользователь %d впервые нажал «Продолжить» в разделе подарка", user_id)
     except Exception:
-        logger.exception("Не удалось отметить открытие раздела подарка: %d", user_id)
+        logger.exception("Не удалось отметить «Продолжить» в разделе подарка: %d", user_id)
 
 
 @router.callback_query(MenuCallback.filter())
@@ -74,7 +83,7 @@ async def on_menu(
 ) -> None:
     # Сразу убираем «часики» на кнопке, даже если дальше что-то пойдёт не так.
     await callback.answer()
-    if callback_data.section is Section.REVIEW_GIFT:
+    if callback_data.section is Section.REVIEW_GIFT_SEND:
         await mark_review_gift(db, callback.from_user.id)
     text, markup = render_section(callback_data.section, settings, catalog)
     await show(callback, text, markup)

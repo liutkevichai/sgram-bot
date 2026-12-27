@@ -124,7 +124,7 @@ async def test_recipients_and_counts(db):
         await db.add_user(user_id, None, msk(1, 10))
     await db.mark_broadcast_delivered(1)  # регулярную получал — разовую всё равно получит
     await db.mark_broadcast_failed(2)  # заблокировал бота
-    await db.mark_review_gift(3)  # открывал раздел подарка
+    await db.mark_review_gift(3)  # нажал «Продолжить» в разделе подарка
 
     def fail(chat_id, *args, **kwargs):
         if chat_id == 4:

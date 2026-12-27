@@ -11,7 +11,7 @@ from bot.handlers.admin import cmd_csv
 from bot.services.export import build_users_csv, csv_file_name
 
 USERS = [
-    # Пришёл в 23:30 МСК 04.12 (20:30 UTC), рассылка доставлена, раздел подарка не открывал.
+    # Пришёл в 23:30 МСК 04.12 (20:30 UTC), рассылка доставлена, «Продолжить» не нажимал.
     UserRow(1, "masha", "2026-12-04T20:30:00+00:00", 1, "2026-12-14T09:00:00+00:00", None, None),
     # Без username, рассылка не дошла — заблокировал бота; открыл раздел подарка
     # в 23:10 МСК 05.12 (20:10 UTC).
@@ -43,7 +43,7 @@ def test_csv_is_utf8_with_cyrillic_headers():
 def test_csv_rows_and_separator():
     rows = parse(build_users_csv(USERS))
     assert rows[0] == list(texts.CSV_HEADERS)
-    assert rows[0][-1] == "Открыл раздел подарка (МСК)"
+    assert rows[0][-1] == "Нажал «Продолжить» в разделе подарка (МСК)"
     assert rows[1] == ["1", "masha", "04.12.2026 23:30", "да", "14.12.2026 12:00", "", ""]
     assert rows[2] == [
         "2",

@@ -10,6 +10,7 @@ from bot.tg.keyboards import (
     main_menu_kb,
     pdf_list_kb,
     review_gift_kb,
+    review_gift_send_kb,
     to_main_menu_kb,
 )
 
@@ -36,10 +37,19 @@ def test_main_menu_layout():
     assert sections == [Section.GUIDES, Section.INSTRUCTIONS, Section.REVIEW_GIFT]
 
 
-def test_review_gift_has_manager_and_back():
-    manager, back = all_buttons(review_gift_kb(MANAGER))
-    assert manager.url == MANAGER
+def test_review_gift_has_continue_and_back():
+    go_on, back = all_buttons(review_gift_kb())
+    assert go_on.text == texts.BTN_CONTINUE
+    assert MenuCallback.unpack(go_on.callback_data).section == Section.REVIEW_GIFT_SEND
     assert MenuCallback.unpack(back.callback_data).section == Section.MAIN
+
+
+def test_review_gift_send_has_manager_and_back_to_instruction():
+    manager, back = all_buttons(review_gift_send_kb(MANAGER))
+    assert manager.text == texts.BTN_WRITE_MANAGER
+    assert manager.url == MANAGER
+    assert back.text == texts.BTN_BACK
+    assert MenuCallback.unpack(back.callback_data).section == Section.REVIEW_GIFT
 
 
 def test_back_leads_to_main_menu():

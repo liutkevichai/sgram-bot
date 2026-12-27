@@ -53,6 +53,8 @@ def test_every_section_has_text_and_keyboard(section):
 def test_review_gift_text():
     text, _ = render_section(Section.REVIEW_GIFT, SETTINGS, CATALOG)
     assert text == texts.REVIEW_GIFT
+    text, _ = render_section(Section.REVIEW_GIFT_SEND, SETTINGS, CATALOG)
+    assert text == texts.REVIEW_GIFT_SEND
 
 
 def test_pdf_section_lists_catalog_items():
@@ -90,18 +92,18 @@ async def open_section(db: Database, section: Section) -> None:
     edit.assert_awaited_once()
 
 
-async def test_opening_review_gift_marks_user(db):
-    await open_section(db, Section.REVIEW_GIFT)
+async def test_continue_in_review_gift_marks_user(db):
+    await open_section(db, Section.REVIEW_GIFT_SEND)
     first = await review_gift_at(db)
     assert first is not None
 
-    # Повторное открытие время не меняет.
+    # Повторное нажатие время не меняет.
     await db._conn.execute("UPDATE users SET review_gift_at = '2026-01-01T00:00:00+00:00'")
-    await open_section(db, Section.REVIEW_GIFT)
+    await open_section(db, Section.REVIEW_GIFT_SEND)
     assert await review_gift_at(db) == "2026-01-01T00:00:00+00:00"
 
 
-@pytest.mark.parametrize("section", [s for s in Section if s is not Section.REVIEW_GIFT])
+@pytest.mark.parametrize("section", [s for s in Section if s is not Section.REVIEW_GIFT_SEND])
 async def test_other_sections_do_not_mark(db, section):
     await open_section(db, section)
     assert await review_gift_at(db) is None
@@ -109,7 +111,7 @@ async def test_other_sections_do_not_mark(db, section):
 
 async def test_review_gift_shown_even_if_db_fails(db):
     await db.close()  # любая операция с закрытой БД падает
-    await open_section(db, Section.REVIEW_GIFT)  # раздел всё равно показан
+    await open_section(db, Section.REVIEW_GIFT_SEND)  # раздел всё равно показан
 
 
 async def test_show_edits_text_message():

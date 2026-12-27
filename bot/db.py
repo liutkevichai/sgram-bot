@@ -41,7 +41,7 @@ MIGRATIONS: tuple[str, ...] = (
         daily_stat_last_date TEXT NULL
     );
     """,
-    # 3: время первого открытия раздела «подарок за отзыв» (рассылки могут пропускать)
+    # 3: время первого «Продолжить» в разделе «подарок за отзыв» (рассылки могут пропускать)
     """
     ALTER TABLE users ADD COLUMN review_gift_at TEXT NULL;
     """,
@@ -141,7 +141,7 @@ class OnceCounts:
 
     delivered: int = 0
     failed: int = 0  # не дошло: заблокировал бота сейчас или ошибка отправки
-    excluded: int = 0  # открывал раздел подарка (при включённом исключении)
+    excluded: int = 0  # есть отметка review_gift_at (при включённом исключении)
     skipped_blocked: int = 0  # заблокировал бота раньше — не отправлялось
 
 
@@ -244,9 +244,9 @@ class Database:
         return [UserRow(*row) for row in rows]
 
     async def mark_review_gift(self, user_id: int, now: datetime | None = None) -> bool:
-        """Запоминает первое открытие раздела «подарок за отзыв». Повторные не меняют время.
+        """Запоминает первое нажатие «Продолжить» в разделе «подарок за отзыв».
 
-        Возвращает True, если отметка поставлена сейчас (открыл впервые).
+        Повторные нажатия время не меняют. Возвращает True, если отметка поставлена сейчас.
         """
         cur = await self._conn.execute(
             "UPDATE users SET review_gift_at = ? WHERE user_id = ? AND review_gift_at IS NULL",
@@ -276,7 +276,7 @@ class Database:
         """Получатели регулярной рассылки с `user_id > after_id`, по возрастанию id.
 
         Регулярную рассылку ещё не получали, не заблокировали бота, впервые пришли раньше
-        `first_seen_before`; при `exclude_review_gift` — не открывали раздел подарка.
+        `first_seen_before`; при `exclude_review_gift` — нет отметки `review_gift_at`.
         Читается порциями, поэтому условия проверяются почти в момент отправки.
         """
         sql = (
@@ -494,7 +494,7 @@ class Database:
     async def once_candidates(self, after_id: int, limit: int) -> list[tuple[int, bool, bool]]:
         """Все пользователи с `user_id > after_id` по возрастанию id, порцией до `limit`.
 
-        Для каждого: (user_id, заблокировал ли бота, открывал ли раздел подарка) —
+        Для каждого: (user_id, заблокировал ли бота, есть ли отметка review_gift_at) —
         кому отправлять, решает рассылка, она же считает исключённых.
         """
         async with self._conn.execute(

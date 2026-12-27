@@ -20,6 +20,8 @@ class Section(StrEnum):
     GUIDES = "guides"
     INSTRUCTIONS = "instr"
     REVIEW_GIFT = "review"
+    # Второй экран раздела подарка, открывается кнопкой «Продолжить».
+    REVIEW_GIFT_SEND = "review_send"
 
 
 class MenuCallback(CallbackData, prefix="menu"):
@@ -56,8 +58,8 @@ def _section_button(text: str, section: Section) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=text, callback_data=MenuCallback(section=section).pack())
 
 
-def back_button() -> InlineKeyboardButton:
-    return _section_button(texts.BTN_BACK, Section.MAIN)
+def back_button(section: Section = Section.MAIN) -> InlineKeyboardButton:
+    return _section_button(texts.BTN_BACK, section)
 
 
 def main_menu_kb(manager_url: str, channel_url: str) -> InlineKeyboardMarkup:
@@ -93,11 +95,22 @@ def to_main_menu_kb() -> InlineKeyboardMarkup:
     )
 
 
-def review_gift_kb(manager_url: str) -> InlineKeyboardMarkup:
+def review_gift_kb() -> InlineKeyboardMarkup:
+    """Инструкция, как получить подарок за отзыв."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [_section_button(texts.BTN_CONTINUE, Section.REVIEW_GIFT_SEND)],
+            [back_button()],
+        ]
+    )
+
+
+def review_gift_send_kb(manager_url: str) -> InlineKeyboardMarkup:
+    """Второй экран раздела подарка: чат с менеджером и «Назад» к инструкции."""
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=texts.BTN_WRITE_MANAGER, url=manager_url)],
-            [back_button()],
+            [back_button(Section.REVIEW_GIFT)],
         ]
     )
 
